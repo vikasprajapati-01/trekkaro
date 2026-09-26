@@ -12,6 +12,15 @@ from app.core.config import settings
 from app.db.base import Base
 from app.models.user import User
 from app.models.trek import Trek
+from app.models.trek_batch import TrekBatch
+from app.models.booking import Booking
+from app.models.participant import Participant
+from app.models.planned_trek import PlannedTrek
+from app.models.itinerary_stop import ItineraryStop
+from app.models.planned_trek_participant import PlannedTrekParticipant
+from app.models.review import Review
+from app.models.wishlist import Wishlist
+from app.models.planned_trek_like import PlannedTrekLike
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
