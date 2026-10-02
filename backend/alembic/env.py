@@ -21,6 +21,7 @@ from app.models.planned_trek_participant import PlannedTrekParticipant
 from app.models.review import Review
 from app.models.wishlist import Wishlist
 from app.models.planned_trek_like import PlannedTrekLike
+from app.models.refresh_token import RefreshToken
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
