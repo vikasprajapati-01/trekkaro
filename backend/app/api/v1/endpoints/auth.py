@@ -4,15 +4,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi.responses import RedirectResponse
+from fastapi import Request
+from app.core.oauth import oauth
+from app.core.config import settings
 
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import RegisterIn, VerifyOtpIn, LoginIn, TokenOut
 from app.core.security import (
-    hash_password, verify_password, generate_otp,
+    hash_password, verify_password, generate_otp, hash_token,
     create_access_token, create_refresh_token, decode_token,
 )
 from app.services.email import send_otp_email
+from app.services.token import issue_tokens
+from app.schemas.auth import RefreshIn
+from app.models.refresh_token import RefreshToken
 
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -64,10 +71,7 @@ async def login(data: LoginIn, db: AsyncSession = Depends(get_db)):
     if not user.email_verified:
         raise HTTPException(403, "Email not verified")
 
-    return TokenOut(
-        access_token=create_access_token(str(user.id), user.role),
-        refresh_token=create_refresh_token(str(user.id)),
-    )
+    return await issue_tokens(user, db)
 
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_db)) -> User:
@@ -86,6 +90,64 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
     return user
 
 
+@router.get("/google/login")
+async def google_login(request: Request):
+    redirect_uri = request.url_for("google_callback")
+    return await oauth.google.authorize_redirect(request, redirect_uri)
+
+
+@router.get("/google/callback", name="google_callback")
+async def google_callback(request: Request, db: AsyncSession = Depends(get_db)):
+    token = await oauth.google.authorize_access_token(request)
+    profile = token["userinfo"]
+
+    result = await db.execute(select(User).where(User.google_id == profile["sub"]))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        # also check if this email already has a password-based account, to link rather than duplicate
+        result = await db.execute(select(User).where(User.email == profile["email"]))
+        user = result.scalar_one_or_none()
+        if user:
+            user.google_id = profile["sub"]
+        else:
+            user = User(
+                email=profile["email"],
+                name=profile.get("name", profile["email"]),
+                google_id=profile["sub"],
+                email_verified=True,  # Google already verified it
+            )
+            db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+    tokens = await issue_tokens(user, db)
+    return RedirectResponse(
+        f"{settings.frontend_url}/auth/callback?access_token={tokens.access_token}&refresh_token={tokens.refresh_token}"
+    )
+
+
 @router.get("/me")
 async def me(current_user: User = Depends(get_current_user)):
     return {"id": str(current_user.id), "email": current_user.email, "name": current_user.name, "role": current_user.role}
+
+
+@router.post("/refresh", response_model=TokenOut)
+async def refresh(data: RefreshIn, db: AsyncSession = Depends(get_db)):
+    try:
+        payload = decode_token(data.refresh_token)
+        if payload.get("type") != "refresh":
+            raise ValueError
+    except Exception:
+        raise HTTPException(401, "Invalid refresh token")
+
+    token_hash = hash_token(data.refresh_token)
+    result = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+    stored = result.scalar_one_or_none()
+    if not stored or stored.revoked or stored.expires_at < datetime.datetime.utcnow():
+        raise HTTPException(401, "Refresh token invalid or expired")
+
+    stored.revoked = True  # rotation: old refresh token is dead the moment it's used
+
+    user = await db.get(User, stored.user_id)
+    return await issue_tokens(user, db)
