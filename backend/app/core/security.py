@@ -4,8 +4,10 @@ import hashlib
 from passlib.context import CryptContext
 from jose import jwt
 from app.core.config import settings
+from itsdangerous import URLSafeTimedSerializer
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+serializer = URLSafeTimedSerializer(settings.secret_key)
 
 def hash_password(password: str) -> str:
     return pwd_context.hash(password)
@@ -31,3 +33,9 @@ def create_refresh_token(user_id: str) -> str:
 
 def decode_token(token: str) -> dict:
     return jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+
+def create_reset_token(email: str) -> str:
+    return serializer.dumps(email, salt="password-reset")
+
+def verify_reset_token(token: str, max_age_seconds: int = 3600) -> str:
+    return serializer.loads(token, salt="password-reset", max_age=max_age_seconds)

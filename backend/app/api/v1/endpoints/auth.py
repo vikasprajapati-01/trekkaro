@@ -11,15 +11,16 @@ from app.core.config import settings
 
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.auth import RegisterIn, VerifyOtpIn, LoginIn, TokenOut
+from app.schemas.auth import RegisterIn, VerifyOtpIn, LoginIn, TokenOut, ForgotPasswordIn, ResetPasswordIn
 from app.core.security import (
     hash_password, verify_password, generate_otp, hash_token,
-    create_access_token, create_refresh_token, decode_token,
+    create_access_token, create_refresh_token, decode_token, create_reset_token, verify_reset_token
 )
-from app.services.email import send_otp_email
+from app.services.email import send_otp_email, send_reset_email
 from app.services.token import issue_tokens
 from app.schemas.auth import RefreshIn
 from app.models.refresh_token import RefreshToken
+from itsdangerous import BadSignature, SignatureExpired
 
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -151,3 +152,31 @@ async def refresh(data: RefreshIn, db: AsyncSession = Depends(get_db)):
 
     user = await db.get(User, stored.user_id)
     return await issue_tokens(user, db)
+
+@router.post("/forgot-password")
+async def forgot_password(data: ForgotPasswordIn, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(User).where(User.email == data.email))
+    user = result.scalar_one_or_none()
+    if user:  # don't reveal whether the email exists
+        reset_token = create_reset_token(data.email)
+        link = f"{settings.frontend_url}/reset-password?token={reset_token}"
+        send_reset_email(data.email, link)
+    return {"message": "If that email is registered, a reset link has been sent."}
+
+@router.post("/reset-password")
+async def reset_password(data: ResetPasswordIn, db: AsyncSession = Depends(get_db)):
+    try:
+        email = verify_reset_token(data.token)
+    except SignatureExpired:
+        raise HTTPException(400, "Reset link expired")
+    except BadSignature:
+        raise HTTPException(400, "Invalid reset link")
+
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    user.password_hash = hash_password(data.new_password)
+    await db.commit()
+    return {"message": "Password reset successful"}
