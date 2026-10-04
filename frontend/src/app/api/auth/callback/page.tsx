@@ -1,0 +1,26 @@
+"use client";
+import { useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+
+export default function AuthCallbackPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  useEffect(() => {
+    const access_token = searchParams.get("access_token");
+    const refresh_token = searchParams.get("refresh_token");
+
+    if (!access_token || !refresh_token) {
+      router.replace("/login?error=google_auth_failed");
+      return;
+    }
+
+    fetch("/api/auth/set-session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ access_token, refresh_token }),
+    }).then(() => router.replace("/dashboard"));
+  }, [router, searchParams]);
+
+  return <main className="p-8 text-center">Signing you in...</main>;
+}
