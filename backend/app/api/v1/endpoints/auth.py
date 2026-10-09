@@ -43,7 +43,7 @@ async def register(data: RegisterIn, db: AsyncSession = Depends(get_db)):
     )
     db.add(user)
     await db.commit()
-    send_otp_email(data.email, otp)
+    await send_otp_email(data.email, otp)
     return {"message": "Registered. Check your email for the verification code."}
 
 
@@ -90,6 +90,10 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
     return user
 
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required")
+    return current_user
 
 @router.get("/google/login")
 async def google_login(request: Request):
@@ -160,7 +164,7 @@ async def forgot_password(data: ForgotPasswordIn, db: AsyncSession = Depends(get
     if user:  # don't reveal whether the email exists
         reset_token = create_reset_token(data.email)
         link = f"{settings.frontend_url}/reset-password?token={reset_token}"
-        send_reset_email(data.email, link)
+        await send_reset_email(data.email, link)
     return {"message": "If that email is registered, a reset link has been sent."}
 
 @router.post("/reset-password")
