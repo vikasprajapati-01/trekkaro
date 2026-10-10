@@ -20,6 +20,13 @@ async def admin_list_treks(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Trek))
     return result.scalars().all()
 
+@router.get("/treks/{trek_id}/batches", response_model=list[BatchOut])
+async def admin_list_batches(trek_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        select(TrekBatch).where(TrekBatch.trek_id == trek_id).order_by(TrekBatch.start_date)
+    )
+    return result.scalars().all()
+
 
 @router.post("/treks", response_model=TrekOut, status_code=201)
 async def create_trek(data: TrekCreate, db: AsyncSession = Depends(get_db)):
