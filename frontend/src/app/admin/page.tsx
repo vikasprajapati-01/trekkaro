@@ -1,0 +1,72 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useAuth } from "@/hooks/useAuth";
+import { proxyFetch } from "@/lib/client-api";
+import { Trek } from "@/lib/types";
+import TrekForm, { TrekFormValues } from "@/components/TrekForm";
+
+export default function AdminPage() {
+  const { user, loading } = useAuth();
+  const [treks, setTreks] = useState<Trek[]>([]);
+  const [error, setError] = useState("");
+  const [formKey, setFormKey] = useState(0);
+
+  const loadTreks = useCallback(async () => {
+    try {
+      setTreks(await proxyFetch<Trek[]>("admin/treks"));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.role === "admin") loadTreks();
+  }, [user, loadTreks]);
+
+  async function createTrek(values: TrekFormValues) {
+    await proxyFetch("admin/treks", { method: "POST", body: JSON.stringify(values) });
+    setFormKey((k) => k + 1); // remounts the form, which clears it
+    await loadTreks();
+  }
+
+  async function deleteTrek(id: string) {
+    if (!confirm("Delete this trek?")) return;
+    try {
+      await proxyFetch(`admin/treks/${id}`, { method: "DELETE" });
+      await loadTreks();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  if (loading) return <main className="p-8">Loading...</main>;
+  if (!user || user.role !== "admin") return <main className="p-8">Admins only.</main>;
+
+  return (
+    <main className="p-8 max-w-4xl mx-auto grid md:grid-cols-2 gap-8">
+      <section>
+        <h1 className="text-2xl font-bold mb-4">Treks</h1>
+        {error && <p className="text-red-600 text-sm mb-2">{error}</p>}
+        <ul className="flex flex-col gap-2">
+          {treks.map((t) => (
+            <li key={t.id} className="border rounded p-3 flex items-center justify-between">
+              <div>
+                <p className="font-medium">{t.name}</p>
+                <p className="text-sm text-gray-600">{t.region} · {t.difficulty}</p>
+              </div>
+              <div className="flex gap-3 text-sm">
+                <Link href={`/admin/treks/${t.id}`} className="underline">Manage</Link>
+                <button onClick={() => deleteTrek(t.id)} className="text-red-600">Delete</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h2 className="text-xl font-semibold mb-4">Add trek</h2>
+        <TrekForm key={formKey} submitLabel="Create trek" onSubmit={createTrek} />
+      </section>
+    </main>
+  );
+}

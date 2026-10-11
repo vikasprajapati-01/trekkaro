@@ -16,3 +16,14 @@ export interface User {
   name: string;
   role: string;
 }
+
+export interface Batch {
+  id: string;
+  trek_id: string;
+  start_date: string;
+  end_date: string;
+  price: number;
+  seats_total: number;
+  seats_available: number;
+  guide_name: string | null;
+}
