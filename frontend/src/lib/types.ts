@@ -27,3 +27,33 @@ export interface Batch {
   seats_available: number;
   guide_name: string | null;
 }
+
+export interface TrekDetail extends Trek {
+  batches: Batch[];
+}
+
+export interface BookingOrder {
+  booking_id: string;
+  razorpay_order_id: string;
+  razorpay_key_id: string;
+  amount: number;
+  amount_paise: number;
+  currency: string;
+}
+
+export interface BookingDetail {
+  id: string;
+  status: string;
+  participant_count: number;
+  total_amount: number;
+  amount_paid: number;
+  payment_status: string;
+  refund_amount: number;
+  created_at: string;
+  trek_id: string;
+  trek_name: string;
+  start_date: string;
+  end_date: string;
+  guide_name: string | null;
+  participants: (string | null)[];
+}

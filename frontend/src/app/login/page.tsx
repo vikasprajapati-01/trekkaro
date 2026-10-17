@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+// import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
-  const router = useRouter();
+  // const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -21,7 +21,9 @@ export default function LoginPage() {
       setError(data.detail || "Login failed");
       return;
     }
-    router.push("/dashboard");
+    const redirect = new URLSearchParams(window.location.search).get("redirect");
+    const target = redirect && redirect.startsWith("/") && !redirect.startsWith("//") ? redirect : "/dashboard";
+    window.location.href = target;
   }
 
   return (

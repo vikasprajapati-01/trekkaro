@@ -1,16 +1,16 @@
 "use client";
 import { useAuth } from "@/hooks/useAuth";
-import { useRouter } from "next/navigation";
+// import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 export default function DashboardPage() {
   const { user, loading } = useAuth();
-  const router = useRouter();
+  // const router = useRouter();
 
-  async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-  }
+    async function handleLogout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    }
 
   if (loading) return <main className="p-8">Loading...</main>;
   if (!user) return <main className="p-8">Not logged in.</main>;
