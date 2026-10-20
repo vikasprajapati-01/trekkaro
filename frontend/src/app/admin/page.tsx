@@ -47,6 +47,7 @@ export default function AdminPage() {
     <main className="p-8 max-w-4xl mx-auto grid md:grid-cols-2 gap-8">
       <section>
         <h1 className="text-2xl font-bold mb-4">Treks</h1>
+        <Link href="/admin/bookings" className="underline text-sm block mb-3">View all bookings</Link>
         {error && <p className="text-red-600 text-sm mb-2">{error}</p>}
         <ul className="flex flex-col gap-2">
           {treks.map((t) => (

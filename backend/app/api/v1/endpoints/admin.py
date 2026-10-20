@@ -11,6 +11,8 @@ from app.schemas.trek import (
     TrekCreate, TrekUpdate, TrekOut, BatchCreate, BatchUpdate, BatchOut,
 )
 from app.api.v1.endpoints.auth import require_admin
+from app.models.user import User
+from app.schemas.booking import AdminBookingOut
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
@@ -114,3 +116,35 @@ async def delete_batch(batch_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
         raise HTTPException(400, "This batch has bookings and cannot be deleted")
     await db.delete(batch)
     await db.commit()
+
+
+@router.get("/bookings", response_model=list[AdminBookingOut])
+async def admin_list_bookings(status: str | None = None, db: AsyncSession = Depends(get_db)):
+    query = (
+        select(Booking, User, TrekBatch, Trek)
+        .join(User, Booking.user_id == User.id)
+        .join(TrekBatch, Booking.batch_id == TrekBatch.id)
+        .join(Trek, TrekBatch.trek_id == Trek.id)
+        .order_by(Booking.created_at.desc())
+    )
+    # abandoned checkouts (pending) are hidden unless you ask for them
+    query = query.where(Booking.status == status) if status else query.where(Booking.status != "pending")
+
+    result = await db.execute(query)
+    return [
+        AdminBookingOut(
+            id=b.id,
+            user_name=u.name,
+            user_email=u.email,
+            trek_name=t.name,
+            start_date=batch.start_date,
+            end_date=batch.end_date,
+            participant_count=b.participant_count,
+            status=b.status,
+            payment_status=b.payment_status,
+            amount_paid=float(b.amount_paid),
+            refund_amount=float(b.refund_amount),
+            created_at=b.created_at,
+        )
+        for b, u, batch, t in result.all()
+    ]

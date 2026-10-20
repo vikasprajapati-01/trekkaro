@@ -1,26 +1,75 @@
 "use client";
-import { useAuth } from "@/hooks/useAuth";
-// import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useAuth } from "@/hooks/useAuth";
+import { proxyFetch } from "@/lib/client-api";
+import { BookingDetail } from "@/lib/types";
+
+const badge: Record<string, string> = {
+  booked: "bg-green-100 text-green-800",
+  cancelled: "bg-gray-200 text-gray-700",
+};
 
 export default function DashboardPage() {
   const { user, loading } = useAuth();
-  // const router = useRouter();
+  const [bookings, setBookings] = useState<BookingDetail[]>([]);
+  const [bookingsLoading, setBookingsLoading] = useState(true);
 
-    async function handleLogout() {
-      await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
-    }
+  useEffect(() => {
+    if (!user) return;
+    proxyFetch<BookingDetail[]>("bookings/")
+      .then(setBookings)
+      .catch(() => setBookings([]))
+      .finally(() => setBookingsLoading(false));
+  }, [user]);
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  }
 
   if (loading) return <main className="p-8">Loading...</main>;
   if (!user) return <main className="p-8">Not logged in.</main>;
 
   return (
-    <main className="p-8">
+    <main className="p-8 max-w-3xl mx-auto">
       <h1 className="text-2xl font-bold">Welcome, {user.name}</h1>
       <p className="text-gray-600">{user.email}</p>
-      {user.role === "admin" && <Link href="/admin" className="underline block mt-2">Admin panel</Link>}
-      <button onClick={handleLogout} className="mt-4 bg-gray-900 text-white rounded px-4 py-2">Logout</button>
+      {user.role === "admin" && (
+        <Link href="/admin" className="underline block mt-2">Admin panel</Link>
+      )}
+      <button onClick={handleLogout} className="mt-4 bg-gray-900 text-white rounded px-4 py-2">
+        Logout
+      </button>
+
+      <section className="mt-10">
+        <h2 className="text-xl font-semibold mb-3">My bookings</h2>
+        {bookingsLoading ? (
+          <p className="text-sm text-gray-600">Loading bookings...</p>
+        ) : bookings.length === 0 ? (
+          <p className="text-sm text-gray-600">
+            No bookings yet. <Link href="/treks" className="underline">Browse treks</Link>
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {bookings.map((b) => (
+              <li key={b.id} className="border rounded-lg p-4 flex items-center justify-between">
+                <div>
+                  <p className="font-medium">{b.trek_name}</p>
+                  <p className="text-sm text-gray-600">
+                    {b.start_date} → {b.end_date} · {b.participant_count} participant
+                    {b.participant_count > 1 ? "s" : ""}
+                  </p>
+                  <span className={`inline-block mt-1 text-xs rounded px-2 py-0.5 capitalize ${badge[b.status] ?? ""}`}>
+                    {b.status}
+                  </span>
+                </div>
+                <Link href={`/bookings/${b.id}`} className="text-sm underline">View</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </main>
   );
 }

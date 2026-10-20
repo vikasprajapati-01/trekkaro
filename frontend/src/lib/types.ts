@@ -43,6 +43,7 @@ export interface BookingOrder {
 
 export interface BookingDetail {
   id: string;
+  batch_id: string;
   status: string;
   participant_count: number;
   total_amount: number;
@@ -56,4 +57,22 @@ export interface BookingDetail {
   end_date: string;
   guide_name: string | null;
   participants: (string | null)[];
+  can_cancel: boolean;
+  cancel_refund_amount: number | null;
+  cancel_refund_percent: number | null;
+}
+
+export interface AdminBooking {
+  id: string;
+  user_name: string;
+  user_email: string;
+  trek_name: string;
+  start_date: string;
+  end_date: string;
+  participant_count: number;
+  status: string;
+  payment_status: string;
+  amount_paid: number;
+  refund_amount: number;
+  created_at: string;
 }

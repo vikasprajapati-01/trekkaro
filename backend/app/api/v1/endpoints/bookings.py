@@ -1,4 +1,5 @@
 import uuid
+import logging
 import datetime
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,7 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.booking_rules import departure_datetime, now_ist
+from app.core.booking_rules import departure_datetime, now_ist, refund_quote
 from app.db.session import get_db
 from app.models.booking import Booking
 from app.models.participant import Participant
@@ -20,6 +21,29 @@ from app.services import razorpay_service
 from app.api.v1.endpoints.auth import get_current_user
 
 router = APIRouter()
+
+
+def _detail(booking: Booking, batch: TrekBatch, trek: Trek, participants=None) -> BookingDetailOut:
+    quote = refund_quote(booking.amount_paid, batch.start_date) if booking.status == "booked" else None
+    return BookingDetailOut(
+        **BookingOut.model_validate(booking).model_dump(),
+        trek_id=trek.id,
+        trek_name=trek.name,
+        start_date=batch.start_date,
+        end_date=batch.end_date,
+        guide_name=batch.guide_name,
+        participants=participants or [],
+        can_cancel=quote is not None,
+        cancel_refund_amount=float(quote[0]) if quote else None,
+        cancel_refund_percent=quote[1] if quote else None,
+    )
+
+
+async def _load_detail(booking: Booking, db: AsyncSession) -> BookingDetailOut:
+    batch = await db.get(TrekBatch, booking.batch_id)
+    trek = await db.get(Trek, batch.trek_id)
+    names = await db.execute(select(Participant.name).where(Participant.booking_id == booking.id))
+    return _detail(booking, batch, trek, list(names.scalars().all()))
 
 
 @router.post("/", response_model=OrderOut, status_code=201)
@@ -130,6 +154,7 @@ async def verify_payment(
             booking.refund_amount = booking.total_amount
             message = "Seats sold out while you were paying. Your payment has been refunded."
         except Exception:
+            logging.exception("Auto-refund failed for booking %s", booking.id)
             booking.payment_status = "refund_failed"
             message = "Seats sold out while you were paying, and the automatic refund failed. Please contact support."
         await db.commit()
@@ -144,6 +169,21 @@ async def verify_payment(
     return booking
 
 
+@router.get("/", response_model=list[BookingDetailOut])
+async def my_bookings(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Booking, TrekBatch, Trek)
+        .join(TrekBatch, Booking.batch_id == TrekBatch.id)
+        .join(Trek, TrekBatch.trek_id == Trek.id)
+        .where(Booking.user_id == user.id, Booking.status != "pending")
+        .order_by(Booking.created_at.desc())
+    )
+    return [_detail(b, batch, trek) for b, batch, trek in result.all()]
+
+
 @router.get("/{booking_id}", response_model=BookingDetailOut)
 async def get_booking(
     booking_id: uuid.UUID,
@@ -156,17 +196,48 @@ async def get_booking(
     booking = result.scalar_one_or_none()
     if not booking:
         raise HTTPException(404, "Booking not found")
+    return await _load_detail(booking, db)
+
+
+@router.post("/{booking_id}/cancel", response_model=BookingDetailOut)
+async def cancel_booking(
+    booking_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Booking)
+        .where(Booking.id == booking_id, Booking.user_id == user.id)
+        .with_for_update()
+    )
+    booking = result.scalar_one_or_none()
+    if not booking:
+        raise HTTPException(404, "Booking not found")
+    if booking.status != "booked":
+        raise HTTPException(400, f"Booking is {booking.status} and cannot be cancelled")
 
     batch = await db.get(TrekBatch, booking.batch_id)
-    trek = await db.get(Trek, batch.trek_id)
-    names = await db.execute(select(Participant.name).where(Participant.booking_id == booking.id))
+    quote = refund_quote(booking.amount_paid, batch.start_date)
+    if quote is None:
+        raise HTTPException(400, "This trek has already departed, so the booking can no longer be cancelled")
+    refund, _ = quote
 
-    return BookingDetailOut(
-        **BookingOut.model_validate(booking).model_dump(),
-        trek_id=trek.id,
-        trek_name=trek.name,
-        start_date=batch.start_date,
-        end_date=batch.end_date,
-        guide_name=batch.guide_name,
-        participants=list(names.scalars().all()),
+    # Change the rows first, but don't commit until Razorpay confirms the refund
+    booking.status = "cancelled"
+    booking.cancelled_at = datetime.datetime.utcnow()
+    booking.refund_amount = refund
+    booking.payment_status = "refunded" if refund == Decimal(booking.amount_paid) else "partially_refunded"
+    await db.execute(
+        update(TrekBatch)
+        .where(TrekBatch.id == batch.id)
+        .values(seats_available=TrekBatch.seats_available + booking.participant_count)
     )
+
+    try:
+        await razorpay_service.refund_payment(booking.razorpay_payment_id, refund)
+    except Exception:
+        logging.exception("Refund failed while cancelling booking %s", booking.id)
+        raise HTTPException(502, "The refund could not be processed, so your booking was not cancelled. Please try again.")
+
+    await db.commit()
+    return await _load_detail(booking, db)
