@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.models.trek import Trek
 from app.models.trek_batch import TrekBatch
+from app.models.review import Review
 from app.models.booking import Booking
 from app.schemas.trek import (
     TrekCreate, TrekUpdate, TrekOut, BatchCreate, BatchUpdate, BatchOut,
@@ -148,3 +149,15 @@ async def admin_list_bookings(status: str | None = None, db: AsyncSession = Depe
         )
         for b, u, batch, t in result.all()
     ]
+
+@router.delete("/reviews/{review_id}", status_code=204)
+async def admin_delete_review(
+    review_id: uuid.UUID,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    review = await db.get(Review, review_id)
+    if review is None:
+        raise HTTPException(status_code=404, detail="Review not found")
+    await db.delete(review)
+    await db.commit()

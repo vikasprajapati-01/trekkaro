@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
 import { notFound } from "next/navigation";
-import { TrekDetail } from "@/lib/types";
+import { TrekDetail, Review } from "@/lib/types";
+import TrekDetailClient from "./TrekDetailClient";
 
 export default async function TrekDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -12,6 +13,14 @@ export default async function TrekDetailPage({ params }: { params: Promise<{ id:
     if (e instanceof ApiError && e.status === 404) notFound();
     throw e;
   }
+
+  let reviews: Review[] = [];
+  try {
+    reviews = await apiFetch<Review[]>(`/api/v1/reviews/${id}`);
+  } catch {
+    reviews = [];
+  }
+
   const today = new Date().toISOString().slice(0, 10);
 
   return (
@@ -23,6 +32,9 @@ export default async function TrekDetailPage({ params }: { params: Promise<{ id:
         <span>{trek.duration_days} days</span>
         <span>{trek.altitude}m altitude</span>
       </div>
+
+      {/* Wishlist button — needs auth, handled in client component */}
+      <TrekDetailClient trekId={id} />
 
       <section className="mt-8">
         <h2 className="text-xl font-semibold mb-3">Upcoming batches</h2>
@@ -51,6 +63,27 @@ export default async function TrekDetailPage({ params }: { params: Promise<{ id:
                 ) : (
                   <span className="text-sm text-red-600">Sold out</span>
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-10">
+        <h2 className="text-xl font-semibold mb-3">
+          Reviews {reviews.length > 0 && `(${reviews.length})`}
+        </h2>
+        {reviews.length === 0 ? (
+          <p className="text-sm text-gray-600">No reviews yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-4">
+            {reviews.map((r) => (
+              <li key={r.id} className="border rounded-lg p-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="font-medium">{"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)}</span>
+                </div>
+                {r.text && <p className="text-sm text-gray-700">{r.text}</p>}
+                <p className="text-xs text-gray-400 mt-1">{r.created_at.slice(0, 10)}</p>
               </li>
             ))}
           </ul>

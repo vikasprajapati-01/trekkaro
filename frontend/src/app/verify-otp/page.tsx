@@ -1,8 +1,9 @@
 "use client";
+import { Suspense } from "react";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-export default function VerifyOtpPage() {
+function VerifyOtpInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [otp, setOtp] = useState("");
@@ -36,4 +37,8 @@ export default function VerifyOtpPage() {
       </form>
     </main>
   );
+}
+
+export default function VerifyOtpPage() {
+  return <Suspense><VerifyOtpInner /></Suspense>;
 }

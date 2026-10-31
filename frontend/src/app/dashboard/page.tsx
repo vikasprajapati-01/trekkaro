@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { proxyFetch } from "@/lib/client-api";
-import { BookingDetail } from "@/lib/types";
+import { BookingDetail, WishlistTrek } from "@/lib/types";
 
 const badge: Record<string, string> = {
   booked: "bg-green-100 text-green-800",
@@ -14,6 +14,8 @@ export default function DashboardPage() {
   const { user, loading } = useAuth();
   const [bookings, setBookings] = useState<BookingDetail[]>([]);
   const [bookingsLoading, setBookingsLoading] = useState(true);
+  const [wishlist, setWishlist] = useState<WishlistTrek[]>([]);
+  const [wishlistLoading, setWishlistLoading] = useState(true);
 
   useEffect(() => {
     if (!user) return;
@@ -21,6 +23,11 @@ export default function DashboardPage() {
       .then(setBookings)
       .catch(() => setBookings([]))
       .finally(() => setBookingsLoading(false));
+
+    proxyFetch<WishlistTrek[]>("wishlist/")
+      .then(setWishlist)
+      .catch(() => setWishlist([]))
+      .finally(() => setWishlistLoading(false));
   }, [user]);
 
   async function handleLogout() {
@@ -65,6 +72,29 @@ export default function DashboardPage() {
                   </span>
                 </div>
                 <Link href={`/bookings/${b.id}`} className="text-sm underline">View</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      
+      <section className="mt-10">
+        <h2 className="text-xl font-semibold mb-3">My wishlist</h2>
+        {wishlistLoading ? (
+          <p className="text-sm text-gray-600">Loading...</p>
+        ) : wishlist.length === 0 ? (
+          <p className="text-sm text-gray-600">
+            Nothing saved yet. <Link href="/treks" className="underline">Browse treks</Link>
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {wishlist.map((t) => (
+              <li key={t.trek_id} className="border rounded-lg p-4 flex items-center justify-between">
+                <div>
+                  <p className="font-medium">{t.name}</p>
+                  <p className="text-sm text-gray-600">{t.region} · {t.difficulty} · {t.season}</p>
+                </div>
+                <Link href={`/treks/${t.trek_id}`} className="text-sm underline">View</Link>
               </li>
             ))}
           </ul>

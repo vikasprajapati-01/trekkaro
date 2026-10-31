@@ -76,3 +76,20 @@ export interface AdminBooking {
   refund_amount: number;
   created_at: string;
 }
+
+export interface WishlistTrek {
+  trek_id: string;
+  name: string;
+  difficulty: string;
+  region: string;
+  season: string;
+}
+
+export interface Review {
+  id: string;
+  user_id: string;
+  trek_id: string;
+  rating: number;
+  text: string | null;
+  created_at: string;
+}

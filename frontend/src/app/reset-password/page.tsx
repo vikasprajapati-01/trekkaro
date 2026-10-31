@@ -1,8 +1,9 @@
 "use client";
+import { Suspense } from "react";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-export default function ResetPasswordPage() {
+function ResetPasswordInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
@@ -35,4 +36,8 @@ export default function ResetPasswordPage() {
       </form>
     </main>
   );
+}
+
+export default function ResetPasswordPage() {
+  return <Suspense><ResetPasswordInner /></Suspense>;
 }
