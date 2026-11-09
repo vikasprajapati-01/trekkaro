@@ -14,6 +14,10 @@ from app.schemas.trek import (
 from app.api.v1.endpoints.auth import require_admin
 from app.models.user import User
 from app.schemas.booking import AdminBookingOut
+from app.models.planned_trek import PlannedTrek
+from app.models.itinerary_stop import ItineraryStop
+from app.models.planned_trek_participant import PlannedTrekParticipant
+from app.schemas.planned_trek import AdminPlannedTrekOut, StopOut
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
@@ -161,3 +165,87 @@ async def admin_delete_review(
         raise HTTPException(status_code=404, detail="Review not found")
     await db.delete(review)
     await db.commit()
+
+
+@router.get("/planned-treks", response_model=list[AdminPlannedTrekOut])
+async def admin_list_planned_treks(db: AsyncSession = Depends(get_db)):
+    """List all submitted planned treks waiting for review."""
+    result = await db.execute(
+        select(PlannedTrek)
+        .where(PlannedTrek.status == "submitted")
+        .order_by(PlannedTrek.id)
+    )
+    treks = result.scalars().all()
+    out = []
+    for pt in treks:
+        stops_res = await db.execute(
+            select(ItineraryStop).where(ItineraryStop.planned_trek_id == pt.id).order_by(ItineraryStop.order)
+        )
+        parts_res = await db.execute(
+            select(PlannedTrekParticipant).where(PlannedTrekParticipant.planned_trek_id == pt.id)
+        )
+        out.append(AdminPlannedTrekOut(
+            **{c.name: getattr(pt, c.name) for c in pt.__table__.columns},
+            stops=[StopOut.model_validate(s) for s in stops_res.scalars().all()],
+            participant_names=[p.name for p in parts_res.scalars().all()],
+        ))
+    return out
+
+
+@router.post("/planned-treks/{planned_trek_id}/approve", status_code=201)
+async def admin_approve_planned_trek(
+    planned_trek_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    pt = await db.get(PlannedTrek, planned_trek_id)
+    if pt is None:
+        raise HTTPException(404, "Planned trek not found")
+    if pt.status != "submitted":
+        raise HTTPException(400, "Only submitted planned treks can be approved")
+
+    # Create the official Trek
+    new_trek = Trek(
+        source_planned_trek_id=pt.id,
+        name=pt.name,
+        description=pt.description,
+        difficulty=pt.difficulty,
+        altitude=0,            # planned treks don't have altitude; admin can edit later
+        duration_days=(pt.planned_end_date - pt.planned_start_date).days or 1,
+        season="",             # admin can edit later
+        region=pt.region,
+        tags=None,
+    )
+    db.add(new_trek)
+    await db.flush()
+
+    # Create the batch using planned trek's cost and participant count
+    new_batch = TrekBatch(
+        trek_id=new_trek.id,
+        start_date=pt.planned_start_date,
+        end_date=pt.planned_end_date,
+        price=pt.expected_cost,
+        seats_total=pt.participant_count,
+        seats_available=pt.participant_count,
+        guide_name=None,
+    )
+    db.add(new_batch)
+
+    pt.status = "approved"
+    await db.commit()
+    await db.refresh(new_trek)
+    return {"detail": "Approved", "trek_id": str(new_trek.id), "batch_id": str(new_batch.id)}
+
+
+@router.post("/planned-treks/{planned_trek_id}/reject", status_code=200)
+async def admin_reject_planned_trek(
+    planned_trek_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    pt = await db.get(PlannedTrek, planned_trek_id)
+    if pt is None:
+        raise HTTPException(404, "Planned trek not found")
+    if pt.status != "submitted":
+        raise HTTPException(400, "Only submitted planned treks can be rejected")
+    pt.status = "rejected"
+    await db.commit()
+    return {"detail": "Rejected"}
