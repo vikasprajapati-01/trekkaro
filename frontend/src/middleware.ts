@@ -29,5 +29,8 @@ export const config = {
     "/admin/:path*",
     "/treks/:id/book/:batchId",
     "/bookings/:path*",
+    "/planned-treks/my/:path*",
+    "/planned-treks/new",
+    "/planned-treks/:id/edit",
   ],
 };

@@ -93,3 +93,33 @@ export interface Review {
   text: string | null;
   created_at: string;
 }
+
+export interface ItineraryStop {
+  id: string;
+  planned_trek_id: string;
+  order: number;
+  location: string;
+  notes: string | null;
+  planned_date: string | null;
+}
+
+export interface PlannedTrek {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string;
+  region: string;
+  start_point: string;
+  end_point: string;
+  planned_start_date: string;
+  planned_end_date: string;
+  difficulty: string;
+  expected_cost: number;
+  participant_count: number;
+  notes: string | null;
+  visibility: string;
+  status: string;
+  likes_count: number;
+  stops: ItineraryStop[];
+  participant_names: (string | null)[];
+}

@@ -42,9 +42,16 @@ export default function DashboardPage() {
     <main className="p-8 max-w-3xl mx-auto">
       <h1 className="text-2xl font-bold">Welcome, {user.name}</h1>
       <p className="text-gray-600">{user.email}</p>
-      {user.role === "admin" && (
-        <Link href="/admin" className="underline block mt-2">Admin panel</Link>
-      )}
+      <div className="mt-2 flex gap-4 flex-wrap">
+        <Link href="/planned-treks/my" className="underline text-sm">My trek plans</Link>
+        <Link href="/planned-treks" className="underline text-sm">Community plans</Link>
+        {user.role === "admin" && (
+          <>
+            <Link href="/admin" className="underline text-sm">Admin panel</Link>
+            <Link href="/admin/planned-treks" className="underline text-sm">Review submissions</Link>
+          </>
+        )}
+      </div>
       <button onClick={handleLogout} className="mt-4 bg-gray-900 text-white rounded px-4 py-2">
         Logout
       </button>
