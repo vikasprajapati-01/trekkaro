@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { proxyFetch } from "@/lib/client-api";
-import { BookingDetail, WishlistTrek } from "@/lib/types";
+import { BookingDetail, WishlistTrek, Trek } from "@/lib/types";
 
 const badge: Record<string, string> = {
   booked: "bg-green-100 text-green-800",
@@ -13,21 +13,23 @@ const badge: Record<string, string> = {
 export default function DashboardPage() {
   const { user, loading } = useAuth();
   const [bookings, setBookings] = useState<BookingDetail[]>([]);
-  const [bookingsLoading, setBookingsLoading] = useState(true);
   const [wishlist, setWishlist] = useState<WishlistTrek[]>([]);
-  const [wishlistLoading, setWishlistLoading] = useState(true);
+  const [recommended, setRecommended] = useState<Trek[]>([]);
+  const [dataLoading, setDataLoading] = useState(true);
 
   useEffect(() => {
     if (!user) return;
-    proxyFetch<BookingDetail[]>("bookings/")
-      .then(setBookings)
-      .catch(() => setBookings([]))
-      .finally(() => setBookingsLoading(false));
 
-    proxyFetch<WishlistTrek[]>("wishlist/")
-      .then(setWishlist)
-      .catch(() => setWishlist([]))
-      .finally(() => setWishlistLoading(false));
+    Promise.all([
+      proxyFetch<BookingDetail[]>("bookings/").catch(() => [] as BookingDetail[]),
+      proxyFetch<WishlistTrek[]>("wishlist/").catch(() => [] as WishlistTrek[]),
+      proxyFetch<Trek[]>("treks/recommended").catch(() => [] as Trek[]),
+    ]).then(([b, w, r]) => {
+      setBookings(b);
+      setWishlist(w);
+      setRecommended(r);
+      setDataLoading(false);
+    });
   }, [user]);
 
   async function handleLogout() {
@@ -58,8 +60,8 @@ export default function DashboardPage() {
 
       <section className="mt-10">
         <h2 className="text-xl font-semibold mb-3">My bookings</h2>
-        {bookingsLoading ? (
-          <p className="text-sm text-gray-600">Loading bookings...</p>
+        {dataLoading ? (
+          <p className="text-sm text-gray-600">Loading...</p>
         ) : bookings.length === 0 ? (
           <p className="text-sm text-gray-600">
             No bookings yet. <Link href="/treks" className="underline">Browse treks</Link>
@@ -84,10 +86,10 @@ export default function DashboardPage() {
           </ul>
         )}
       </section>
-      
+
       <section className="mt-10">
         <h2 className="text-xl font-semibold mb-3">My wishlist</h2>
-        {wishlistLoading ? (
+        {dataLoading ? (
           <p className="text-sm text-gray-600">Loading...</p>
         ) : wishlist.length === 0 ? (
           <p className="text-sm text-gray-600">
@@ -102,6 +104,29 @@ export default function DashboardPage() {
                   <p className="text-sm text-gray-600">{t.region} · {t.difficulty} · {t.season}</p>
                 </div>
                 <Link href={`/treks/${t.trek_id}`} className="text-sm underline">View</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-10">
+        <h2 className="text-xl font-semibold mb-3">Recommended for you</h2>
+        {dataLoading ? (
+          <p className="text-sm text-gray-600">Loading...</p>
+        ) : recommended.length === 0 ? (
+          <p className="text-sm text-gray-600">
+            Book or save a trek to get personalised recommendations.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {recommended.map((t) => (
+              <li key={t.id} className="border rounded-lg p-4 flex items-center justify-between">
+                <div>
+                  <p className="font-medium">{t.name}</p>
+                  <p className="text-sm text-gray-600">{t.region} · {t.difficulty} · {t.season}</p>
+                </div>
+                <Link href={`/treks/${t.id}`} className="text-sm underline">View</Link>
               </li>
             ))}
           </ul>

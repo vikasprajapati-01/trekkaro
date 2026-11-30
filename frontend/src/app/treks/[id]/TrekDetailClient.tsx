@@ -7,6 +7,69 @@ interface CanReviewResponse {
   reason: string | null;
 }
 
+function ChatWidget() {
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleAsk(e: React.FormEvent) {
+    e.preventDefault();
+    if (!question.trim()) return;
+    setLoading(true);
+    setAnswer(null);
+    setError(null);
+
+    try {
+      const res = await fetch("/api/proxy/chat/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          setError("Please log in to use the chat.");
+        } else {
+          setError("Something went wrong. Try again.");
+        }
+        return;
+      }
+      const data = await res.json();
+      setAnswer(data.answer);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <form onSubmit={handleAsk} className="flex gap-2">
+        <input
+          type="text"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="e.g. What permits do I need for this trek?"
+          className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400"
+          disabled={loading}
+        />
+        <button
+          type="submit"
+          disabled={loading || !question.trim()}
+          className="bg-gray-900 text-white rounded px-4 py-2 text-sm disabled:opacity-50"
+        >
+          {loading ? "..." : "Ask"}
+        </button>
+      </form>
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {answer && (
+        <div className="bg-gray-50 border rounded p-4 text-sm whitespace-pre-wrap">
+          {answer}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TrekDetailClient({ trekId }: { trekId: string }) {
   const [wishlisted, setWishlisted] = useState<boolean | null>(null);
   const [canReview, setCanReview] = useState(false);
@@ -112,6 +175,14 @@ export default function TrekDetailClient({ trekId }: { trekId: string }) {
           Review submitted. Reload the page to see it.
         </p>
       )}
+
+      <section className="mt-10 border-t pt-8">
+        <h2 className="text-xl font-semibold mb-1">Ask about this trek</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Questions about permits, packing, difficulty, best season — ask anything.
+        </p>
+        <ChatWidget />
+      </section>
     </div>
   );
 }

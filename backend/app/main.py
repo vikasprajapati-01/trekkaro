@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.api.v1.endpoints import treks, auth, admin, bookings, wishlist, reviews, planned_treks
+from app.api.v1.endpoints import treks, auth, admin, bookings, wishlist, reviews, planned_treks, chat
 from app.core.config import settings
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -13,6 +13,7 @@ app.include_router(bookings.router, prefix="/api/v1/bookings", tags=["bookings"]
 app.include_router(wishlist.router, prefix="/api/v1/wishlist", tags=["wishlist"])
 app.include_router(reviews.router, prefix="/api/v1/reviews", tags=["reviews"])
 app.include_router(planned_treks.router, prefix="/api/v1/planned-treks", tags=["planned-treks"])
+app.include_router(chat.router, prefix="/api/v1/chat", tags=["chat"])
 
 @app.get("/health")
 async def health():

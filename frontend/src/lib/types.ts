@@ -123,3 +123,8 @@ export interface PlannedTrek {
   stops: ItineraryStop[];
   participant_names: (string | null)[];
 }
+
+export interface ChatMessage {
+  question: string;
+  answer: string;
+}

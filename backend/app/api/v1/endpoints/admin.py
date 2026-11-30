@@ -3,6 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import asyncio
+from app.models.trek_embedding import TrekEmbedding
+from app.ml.rag.embedder import embed_text, build_trek_content
 from app.db.session import get_db
 from app.models.trek import Trek
 from app.models.trek_batch import TrekBatch
@@ -41,6 +44,10 @@ async def create_trek(data: TrekCreate, db: AsyncSession = Depends(get_db)):
     db.add(trek)
     await db.commit()
     await db.refresh(trek)
+    content = build_trek_content(trek)
+    embedding = await asyncio.to_thread(embed_text, content)
+    db.add(TrekEmbedding(trek_id=trek.id, content=content, embedding=embedding))
+    await db.commit()
     return trek
 
 
@@ -53,6 +60,18 @@ async def update_trek(trek_id: uuid.UUID, data: TrekUpdate, db: AsyncSession = D
         setattr(trek, field, value)
     await db.commit()
     await db.refresh(trek)
+    content = build_trek_content(trek)
+    embedding = await asyncio.to_thread(embed_text, content)
+    existing_emb = await db.execute(
+        select(TrekEmbedding).where(TrekEmbedding.trek_id == trek.id)
+    )
+    row = existing_emb.scalar_one_or_none()
+    if row:
+        row.content = content
+        row.embedding = embedding
+    else:
+        db.add(TrekEmbedding(trek_id=trek.id, content=content, embedding=embedding))
+    await db.commit()
     return trek
 
 

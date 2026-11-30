@@ -5,9 +5,8 @@ Unit tests mock the Gemini client so no real API calls are made.
 Integration tests use the existing AsyncClient + savepoint fixtures.
 """
 
-
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 from httpx import AsyncClient
 
 from app.ml.rag.generator import _generate
@@ -29,14 +28,13 @@ def _make_trek(name="Everest Base Camp", region="Himalaya", difficulty="Hard",
     t.duration_days = duration_days
     t.season = season
     t.description = description
-    t.tags = tags or []
+    t.tags = tags or ""
     return t
 
 
 def _make_server_error(code: int) -> ServerError:
     """Create a real ServerError instance (must inherit BaseException to be raisable)."""
     try:
-        # ServerError(message, code) — try common constructor signatures
         return ServerError(f"Service unavailable", code)
     except Exception:
         pass
@@ -44,7 +42,6 @@ def _make_server_error(code: int) -> ServerError:
         return ServerError(code)
     except Exception:
         pass
-    # Last resort: subclass it so it's always raisable
     class FakeServerError(ServerError):
         def __init__(self, c):
             self.code = c
@@ -137,7 +134,7 @@ class TestBuildTrekContent:
         trek = _make_trek(
             name="Coorg Trails", region="Western Ghats", difficulty="Moderate",
             altitude=1200, duration_days=4, season="Winter",
-            description="Coffee estate trail", tags=["coorg", "easy"],
+            description="Coffee estate trail", tags="coorg,easy",
         )
         content = build_trek_content(trek)
         assert "Coorg Trails" in content
@@ -147,10 +144,12 @@ class TestBuildTrekContent:
         assert "4 days" in content
         assert "Winter" in content
         assert "Coffee estate trail" in content
+        assert "coorg" in content
+        assert "easy" in content
 
     def test_empty_optional_fields_no_double_pipes(self):
         from app.ml.rag.embedder import build_trek_content
-        trek = _make_trek(description="", tags=None, season="", region="")
+        trek = _make_trek(description="", tags="", season="", region="")
         content = build_trek_content(trek)
         assert " |  | " not in content
 
@@ -161,12 +160,10 @@ class TestBuildTrekContent:
 
 class TestChatEndpoint:
 
-    @pytest.mark.anyio
     async def test_chat_requires_auth(self, client: AsyncClient):
         resp = await client.post("/api/v1/chat/", json={"question": "Any treks?"})
         assert resp.status_code == 401
 
-    @pytest.mark.anyio
     async def test_chat_missing_body_returns_422(self, client: AsyncClient, user_token: str):
         resp = await client.post(
             "/api/v1/chat/",
@@ -175,36 +172,36 @@ class TestChatEndpoint:
         )
         assert resp.status_code == 422
 
-    @pytest.mark.anyio
     async def test_chat_returns_answer(self, client: AsyncClient, user_token: str):
         mock_response = MagicMock()
         mock_response.text = "Everest Base Camp is a classic trek."
 
-        with patch("app.ml.rag.generator.client") as mock_client:
-            mock_client.models.generate_content.return_value = mock_response
-            resp = await client.post(
-                "/api/v1/chat/",
-                headers={"Authorization": f"Bearer {user_token}"},
-                json={"question": "Tell me about Everest"},
-            )
+        with patch("app.ml.rag.retriever.embed_query", return_value=[0.0] * 768):
+            with patch("app.ml.rag.generator.client") as mock_client:
+                mock_client.models.generate_content.return_value = mock_response
+                resp = await client.post(
+                    "/api/v1/chat/",
+                    headers={"Authorization": f"Bearer {user_token}"},
+                    json={"question": "Tell me about Everest"},
+                )
 
         assert resp.status_code == 200
         data = resp.json()
         assert "answer" in data
         assert len(data["answer"]) > 0
 
-    @pytest.mark.anyio
     async def test_chat_503_returns_200_with_busy_message(self, client: AsyncClient, user_token: str):
         err_503 = _make_server_error(503)
 
-        with patch("app.ml.rag.generator.client") as mock_client:
-            with patch("app.ml.rag.generator.time.sleep"):
-                mock_client.models.generate_content.side_effect = err_503
-                resp = await client.post(
-                    "/api/v1/chat/",
-                    headers={"Authorization": f"Bearer {user_token}"},
-                    json={"question": "Any treks?"},
-                )
+        with patch("app.ml.rag.retriever.embed_query", return_value=[0.0] * 768):
+            with patch("app.ml.rag.generator.client") as mock_client:
+                with patch("app.ml.rag.generator.time.sleep"):
+                    mock_client.models.generate_content.side_effect = err_503
+                    resp = await client.post(
+                        "/api/v1/chat/",
+                        headers={"Authorization": f"Bearer {user_token}"},
+                        json={"question": "Any treks?"},
+                    )
 
         assert resp.status_code == 200
         answer = resp.json()["answer"]
