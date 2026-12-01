@@ -2,6 +2,7 @@ import pytest
 import uuid
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from fastapi import Request, Response
 
 from app.main import app
 from app.core.config import settings
@@ -10,8 +11,6 @@ from app.models.user import User
 from app.core.security import hash_password
 from tests.helpers import get_token, auth
 
-
-# ── per-test connection (function scope) ────────────────────────────────────
 
 @pytest.fixture()
 async def connection():
@@ -26,9 +25,9 @@ async def connection():
 @pytest.fixture(autouse=True)
 async def transaction(connection):
     """Wrap every test in a transaction that is always rolled back."""
-    await connection.begin_nested()          # savepoint
+    await connection.begin_nested()
     yield
-    await connection.rollback()              # roll back the savepoint
+    await connection.rollback()
 
 
 @pytest.fixture()
@@ -38,12 +37,25 @@ async def db(connection, transaction):
         bind=connection, class_=AsyncSession, expire_on_commit=False
     )
     async with session_factory() as session:
-        # Patch commit → flush so tokens don't escape the savepoint
-        original_commit = session.commit
         async def safe_commit():
             await session.flush()
         session.commit = safe_commit
         yield session
+
+
+@pytest.fixture(scope="session", autouse=True)
+async def init_limiter():
+    """Override rate-limit dependencies so they are no-ops in tests."""
+    from app.core.limiter import LoginRateLimit, RegisterRateLimit
+
+    async def _noop(request: Request, response: Response):
+        pass
+
+    app.dependency_overrides[LoginRateLimit] = _noop
+    app.dependency_overrides[RegisterRateLimit] = _noop
+    yield
+    app.dependency_overrides.pop(LoginRateLimit, None)
+    app.dependency_overrides.pop(RegisterRateLimit, None)
 
 
 @pytest.fixture()
@@ -57,10 +69,8 @@ async def client(db):
         transport=ASGITransport(app=app), base_url="http://test"
     ) as c:
         yield c
-    app.dependency_overrides.clear()
+    app.dependency_overrides.pop(get_db, None)  # only remove get_db
 
-
-# ── shared users ─────────────────────────────────────────────────────────────
 
 @pytest.fixture()
 async def normal_user(db):
@@ -101,8 +111,6 @@ async def user_token(client, normal_user):
 async def admin_token(client, admin_user):
     return await get_token(client, "admin@example.com", "Admin123!")
 
-
-# ── reusable trek + batch ────────────────────────────────────────────────────
 
 @pytest.fixture()
 async def test_trek(db):

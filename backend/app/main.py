@@ -1,9 +1,28 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi_limiter import FastAPILimiter
 from app.api.v1.endpoints import treks, auth, admin, bookings, wishlist, reviews, planned_treks, chat
 from app.core.config import settings
+from app.core.cache import init_redis, close_redis
 from starlette.middleware.sessions import SessionMiddleware
+import redis.asyncio as aioredis
 
-app = FastAPI(title="Trek Platform API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # startup
+    await init_redis()
+    redis_client = aioredis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+    )
+    await FastAPILimiter.init(redis_client)
+    yield
+    # shutdown
+    await close_redis()
+
+
+app = FastAPI(title="Trek Platform API", lifespan=lifespan)
 
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key)
 app.include_router(treks.router, prefix="/api/v1/treks", tags=["treks"])

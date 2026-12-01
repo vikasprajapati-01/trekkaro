@@ -21,6 +21,7 @@ from app.models.planned_trek import PlannedTrek
 from app.models.itinerary_stop import ItineraryStop
 from app.models.planned_trek_participant import PlannedTrekParticipant
 from app.schemas.planned_trek import AdminPlannedTrekOut, StopOut
+from app.core.cache import cache_delete, cache_delete_pattern
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
@@ -48,6 +49,7 @@ async def create_trek(data: TrekCreate, db: AsyncSession = Depends(get_db)):
     embedding = await asyncio.to_thread(embed_text, content)
     db.add(TrekEmbedding(trek_id=trek.id, content=content, embedding=embedding))
     await db.commit()
+    await cache_delete_pattern("treks:*")
     return trek
 
 
@@ -72,6 +74,8 @@ async def update_trek(trek_id: uuid.UUID, data: TrekUpdate, db: AsyncSession = D
     else:
         db.add(TrekEmbedding(trek_id=trek.id, content=content, embedding=embedding))
     await db.commit()
+    await cache_delete(f"trek:{trek_id}")
+    await cache_delete_pattern("treks:*") 
     return trek
 
 
@@ -85,6 +89,8 @@ async def delete_trek(trek_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
         raise HTTPException(400, "Delete this trek's batches first")
     await db.delete(trek)
     await db.commit()
+    await cache_delete(f"trek:{trek_id}")
+    await cache_delete_pattern("treks:*")  
 
 
 @router.post("/treks/{trek_id}/batches", response_model=BatchOut, status_code=201)

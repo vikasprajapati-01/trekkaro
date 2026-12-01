@@ -1,4 +1,5 @@
 import uuid
+import json
 import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, exists, func
@@ -14,27 +15,37 @@ from app.models.user import User
 from app.schemas.trek import TrekOut, TrekDetailOut, BatchOut
 from app.api.v1.endpoints.auth import get_current_user
 from app.ml.recommender.engine import rank_treks
+from app.core.cache import cache_get, cache_set
 
 router = APIRouter()
+
+TREKS_LIST_KEY = "treks:list"
+TREK_DETAIL_KEY = "trek:{trek_id}"
 
 
 @router.get("/", response_model=list[TrekOut])
 async def list_treks(db: AsyncSession = Depends(get_db)):
+    cached = await cache_get(TREKS_LIST_KEY)
+    if cached is not None:
+        return cached
+
     today = datetime.date.today()
     has_upcoming_batch = exists().where(TrekBatch.trek_id == Trek.id, TrekBatch.end_date >= today)
     result = await db.execute(select(Trek).where(has_upcoming_batch))
-    return result.scalars().all()
+    treks = result.scalars().all()
+    data = [TrekOut.model_validate(t).model_dump(mode="json") for t in treks]
+    await cache_set(TREKS_LIST_KEY, data, ttl_seconds=300)   # 5 min
+    return treks
+
 
 @router.get("/recommended", response_model=list[TrekOut])
 async def get_recommendations(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # 1. All treks
     all_treks_result = await db.execute(select(Trek))
     all_treks = all_treks_result.scalars().all()
 
-    # 2. Booking count per trek (cold-start popularity fallback)
     booking_counts_result = await db.execute(
         select(TrekBatch.trek_id, func.count(Booking.id).label("cnt"))
         .join(Booking, Booking.batch_id == TrekBatch.id)
@@ -45,7 +56,6 @@ async def get_recommendations(
         row.trek_id: row.cnt for row in booking_counts_result
     }
 
-    # 3. User history
     booked_result = await db.execute(
         select(TrekBatch.trek_id)
         .join(Booking, Booking.batch_id == TrekBatch.id)
@@ -63,7 +73,6 @@ async def get_recommendations(
     )
     reviewed_ids = set(reviewed_result.scalars().all())
 
-    # 4. Build candidates and rank
     candidates = [
         {
             "id": t.id,
@@ -84,6 +93,11 @@ async def get_recommendations(
 
 @router.get("/{trek_id}", response_model=TrekDetailOut)
 async def get_trek(trek_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    cache_key = TREK_DETAIL_KEY.format(trek_id=trek_id)
+    cached = await cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     trek = await db.get(Trek, trek_id)
     if trek is None:
         raise HTTPException(status_code=404, detail="Trek not found")
@@ -95,4 +109,6 @@ async def get_trek(trek_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
         .order_by(TrekBatch.start_date)
     )
     batches = [BatchOut.model_validate(b) for b in result.scalars().all()]
-    return TrekDetailOut(**TrekOut.model_validate(trek).model_dump(), batches=batches)
+    detail = TrekDetailOut(**TrekOut.model_validate(trek).model_dump(), batches=batches)
+    await cache_set(cache_key, detail.model_dump(mode="json"), ttl_seconds=600)  # 10 min
+    return detail

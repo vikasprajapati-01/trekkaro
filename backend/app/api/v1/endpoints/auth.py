@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 from fastapi import Request
 from app.core.oauth import oauth
 from app.core.config import settings
+from app.core.limiter import LoginRateLimit, RegisterRateLimit
 
 from app.db.session import get_db
 from app.models.user import User
@@ -26,7 +27,7 @@ router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
-@router.post("/register", status_code=201)
+@router.post("/register", status_code=201, dependencies=[Depends(RegisterRateLimit)])
 async def register(data: RegisterIn, db: AsyncSession = Depends(get_db)):
     existing = await db.execute(select(User).where(User.email == data.email))
     if existing.scalar_one_or_none():
@@ -63,7 +64,7 @@ async def verify_otp(data: VerifyOtpIn, db: AsyncSession = Depends(get_db)):
     return {"message": "Email verified"}
 
 
-@router.post("/login", response_model=TokenOut)
+@router.post("/login", response_model=TokenOut, dependencies=[Depends(LoginRateLimit)])
 async def login(data: LoginIn, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
@@ -110,7 +111,6 @@ async def google_callback(request: Request, db: AsyncSession = Depends(get_db)):
     user = result.scalar_one_or_none()
 
     if not user:
-        # also check if this email already has a password-based account, to link rather than duplicate
         result = await db.execute(select(User).where(User.email == profile["email"]))
         user = result.scalar_one_or_none()
         if user:
@@ -120,7 +120,7 @@ async def google_callback(request: Request, db: AsyncSession = Depends(get_db)):
                 email=profile["email"],
                 name=profile.get("name", profile["email"]),
                 google_id=profile["sub"],
-                email_verified=True,  # Google already verified it
+                email_verified=True,
             )
             db.add(user)
         await db.commit()
@@ -152,8 +152,7 @@ async def refresh(data: RefreshIn, db: AsyncSession = Depends(get_db)):
     if not stored or stored.revoked or stored.expires_at < datetime.datetime.utcnow():
         raise HTTPException(401, "Refresh token invalid or expired")
 
-    stored.revoked = True  # rotation: old refresh token is dead the moment it's used
-
+    stored.revoked = True
     user = await db.get(User, stored.user_id)
     return await issue_tokens(user, db)
 
@@ -161,7 +160,7 @@ async def refresh(data: RefreshIn, db: AsyncSession = Depends(get_db)):
 async def forgot_password(data: ForgotPasswordIn, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
-    if user:  # don't reveal whether the email exists
+    if user:
         reset_token = create_reset_token(data.email)
         link = f"{settings.frontend_url}/reset-password?token={reset_token}"
         await send_reset_email(data.email, link)
