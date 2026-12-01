@@ -15,6 +15,6 @@ class Settings(BaseSettings):
     frontend_url: str
     razorpay_key_id: str
     razorpay_key_secret: str
-    redis_url: str = "redis://localhost:6379"
+    redis_url: str = "redis://redis:6379"
 
 settings = Settings()
