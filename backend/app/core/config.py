@@ -16,5 +16,7 @@ class Settings(BaseSettings):
     razorpay_key_id: str
     razorpay_key_secret: str
     redis_url: str = "redis://redis:6379"
+    resend_api_key: str = ""
+    email_from: str = "Trek Platform <onboarding@resend.dev>"
 
 settings = Settings()

@@ -18,6 +18,10 @@ async def close_redis():
         await _redis.aclose()
 
 
+def get_redis() -> aioredis.Redis | None:
+    return _redis
+
+
 async def cache_get(key: str):
     if not _redis:
         return None
