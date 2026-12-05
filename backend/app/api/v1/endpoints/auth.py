@@ -1,4 +1,5 @@
 import datetime
+import logging
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -23,6 +24,8 @@ from app.schemas.auth import RefreshIn
 from app.models.refresh_token import RefreshToken
 from itsdangerous import BadSignature, SignatureExpired
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
@@ -43,8 +46,14 @@ async def register(data: RegisterIn, db: AsyncSession = Depends(get_db)):
         otp_expires_at=datetime.datetime.utcnow() + datetime.timedelta(minutes=10),
     )
     db.add(user)
+    await db.flush()
+    try:
+        await send_otp_email(data.email, otp)
+    except Exception:
+        # Nothing is committed yet, so the user row is rolled back and can retry
+        logger.exception("Failed to send verification email")
+        raise HTTPException(503, "Could not send the verification email. Please try again later.")
     await db.commit()
-    await send_otp_email(data.email, otp)
     return {"message": "Registered. Check your email for the verification code."}
 
 
@@ -163,7 +172,11 @@ async def forgot_password(data: ForgotPasswordIn, db: AsyncSession = Depends(get
     if user:
         reset_token = create_reset_token(data.email)
         link = f"{settings.frontend_url}/reset-password?token={reset_token}"
-        await send_reset_email(data.email, link)
+        try:
+            await send_reset_email(data.email, link)
+        except Exception:
+            # Same response either way, so the endpoint doesn't reveal which emails exist
+            logger.exception("Failed to send password reset email")
     return {"message": "If that email is registered, a reset link has been sent."}
 
 @router.post("/reset-password")

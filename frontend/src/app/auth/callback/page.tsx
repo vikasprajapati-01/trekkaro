@@ -20,7 +20,10 @@ function AuthCallbackInner() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ access_token, refresh_token }),
-    }).then(() => router.replace("/dashboard"));
+    }).then((res) => {
+      // Full page load so the middleware always sees the fresh cookies
+      window.location.href = res.ok ? "/dashboard" : "/login?error=google_auth_failed";
+    });
   }, [router, searchParams]);
 
   return <main className="p-8 text-center">Signing you in...</main>;
