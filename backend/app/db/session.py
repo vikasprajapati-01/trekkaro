@@ -6,7 +6,7 @@ from app.core.config import settings
 # so we strip the query string and pass SSL via connect_args instead.
 db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://", 1).split("?")[0]
 
-engine = create_async_engine(db_url, echo=True, connect_args={"ssl": "require"})
+engine = create_async_engine(db_url, echo=False, connect_args={"ssl": "require"})
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 async def get_db():
