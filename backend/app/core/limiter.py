@@ -1,36 +1,47 @@
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
+from app.core import cache
 
-from app.core.cache import get_redis
 
+class RateLimiter:
+    """Fixed-window rate limit per client IP, stored in Redis.
 
-def _rate_limit(name: str, times: int, seconds: int):
-    async def dependency(request: Request):
-        redis = get_redis()
+    Replaces fastapi-limiter, which crashes on newer FastAPI versions
+    ('_IncludedRouter' object has no attribute 'path').
+    """
+
+    def __init__(self, name: str, times: int, seconds: int):
+        self.name = name
+        self.times = times
+        self.seconds = seconds
+
+    async def __call__(self, request: Request, response: Response):
+        redis = cache._redis
         if redis is None:
-            return  # Redis not available: don't block requests
+            return  # Redis not ready: fail open
 
         ip = request.client.host if request.client else "unknown"
-        key = f"ratelimit:{name}:{ip}"
+        key = f"ratelimit:{self.name}:{ip}"
+
         try:
             count = await redis.incr(key)
             if count == 1:
-                await redis.expire(key, seconds)
-            ttl = await redis.ttl(key) if count > times else 0
+                await redis.expire(key, self.seconds)
+            if count > self.times:
+                ttl = await redis.ttl(key)
+                retry_after = str(ttl if ttl and ttl > 0 else self.seconds)
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many requests. Please try again later.",
+                    headers={"Retry-After": retry_after},
+                )
+        except HTTPException:
+            raise
         except Exception:
-            return  # Redis error: fail open
-
-        if count > times:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many requests. Please try again shortly.",
-                headers={"Retry-After": str(max(ttl, 1))},
-            )
-
-    return dependency
+            return  # Redis error: fail open instead of breaking login
 
 
-# 5 requests per 60 seconds per IP: login
-LoginRateLimit = _rate_limit("login", 5, 60)
+# 5 requests per 60 seconds per IP — for login
+LoginRateLimit = RateLimiter(name="login", times=5, seconds=60)
 
-# 3 requests per 60 seconds per IP: register
-RegisterRateLimit = _rate_limit("register", 3, 60)
+# 3 requests per 60 seconds per IP — for register
+RegisterRateLimit = RateLimiter(name="register", times=3, seconds=60)

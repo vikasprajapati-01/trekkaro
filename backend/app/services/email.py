@@ -2,10 +2,9 @@ import asyncio
 import resend
 from app.core.config import settings
 
-resend.api_key = settings.resend_api_key
-
 
 def _send(to_email: str, subject: str, html: str):
+    resend.api_key = settings.resend_api_key
     resend.Emails.send({
         "from": settings.email_from,
         "to": [to_email],
