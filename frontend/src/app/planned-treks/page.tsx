@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
-import { PlannedTrek } from "@/lib/types";
+import { PublicPlannedTrek } from "@/lib/types";
 
 export default async function PublicPlannedTreksPage() {
-  let treks: PlannedTrek[] = [];
+  let treks: PublicPlannedTrek[];
   try {
-    treks = await apiFetch<PlannedTrek[]>("/api/v1/planned-treks/public");
+    treks = await apiFetch<PublicPlannedTrek[]>("/api/v1/planned-treks/public");
   } catch {
-    treks = [];
+    return <main className="p-8" role="alert">Community plans could not be loaded. Please try again later.</main>;
   }
 
   return (
     <main className="p-8 max-w-3xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap gap-4 items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Community Trek Plans</h1>
         <Link href="/planned-treks/my" className="text-sm underline">My plans</Link>
       </div>
@@ -27,7 +27,7 @@ export default async function PublicPlannedTreksPage() {
                 <div>
                   <p className="font-semibold">{t.name}</p>
                   <p className="text-sm text-gray-600 mt-0.5">
-                    {t.region} · {t.difficulty} · {t.planned_start_date} → {t.planned_end_date}
+                    {t.region} · {t.difficulty}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">♥ {t.likes_count} likes</p>
                 </div>

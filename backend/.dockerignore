@@ -1,0 +1,16 @@
+# Only the application, migration sources and dependency manifest enter builds.
+**
+!requirements.txt
+!requirements-test.txt
+!alembic.ini
+!alembic/
+!alembic/**/*.py
+!alembic/script.py.mako
+!app/
+!app/**/*.py
+**/.env*
+**/venv/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/node_modules/

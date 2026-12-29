@@ -1,16 +1,25 @@
 import pytest
-import uuid
+from unittest.mock import Mock
 from httpx import AsyncClient
 from tests.helpers import auth
 
 
-async def test_admin_create_trek(client: AsyncClient, admin_token):
+@pytest.fixture
+def embedding(monkeypatch):
+    embed = Mock(return_value=[1.0] + [0.0] * 767)
+    monkeypatch.setattr("app.ml.rag.seed.embed_text", embed)
+    return embed
+
+
+async def test_admin_create_trek(client: AsyncClient, admin_token, embedding):
     res = await client.post("/api/v1/admin/treks", headers=auth(admin_token), json={
         "name": "Admin Trek", "description": "desc", "difficulty": "Easy",
         "altitude": 1000, "duration_days": 3, "season": "Summer", "region": "Goa"
     })
     assert res.status_code == 201
     assert res.json()["name"] == "Admin Trek"
+    embedding.assert_not_called()
+    assert res.json()["embedding_status"] == "pending"
 
 
 async def test_non_admin_blocked(client: AsyncClient, user_token):
@@ -41,11 +50,13 @@ async def test_delete_trek_blocked_while_batch_exists(client: AsyncClient, admin
     assert res.status_code == 400
 
 
-async def test_partial_trek_update(client: AsyncClient, admin_token, test_trek):
+async def test_partial_trek_update(client: AsyncClient, admin_token, test_trek, embedding):
     res = await client.put(f"/api/v1/admin/treks/{test_trek.id}",
         headers=auth(admin_token), json={"season": "Winter"})
     assert res.status_code == 200
     assert res.json()["season"] == "Winter"
+    embedding.assert_not_called()
+    assert res.json()["embedding_status"] == "pending"
     assert res.json()["name"] == "Everest Base Camp"   # unchanged
 
 

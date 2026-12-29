@@ -1,17 +1,25 @@
-# Python
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.venv/
+venv/
 __pycache__/
 *.pyc
-.venv/
-.env
-
-# Node
+.coverage
+.pytest_cache/
+.ruff_cache/
 node_modules/
 .next/
-
-# General
 .DS_Store
-
-*/.env
-venv/
-*/venv/
-*/.venv/
+# Keep working notes and demo captures local. Publish only the project guides.
+/reviewd.md
+docs/
+!/docs/
+/docs/*
+!/docs/testing.md
+!/docs/evaluation.md
+!/docs/operations.md

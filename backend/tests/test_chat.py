@@ -1,21 +1,10 @@
-"""
-Phase 7 tests: RAG chat endpoint + generator retry logic.
-
-Unit tests mock the Gemini client so no real API calls are made.
-Integration tests use the existing AsyncClient + savepoint fixtures.
-"""
-
+"""Synthetic evidence selection and HTTP contracts."""
 import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch, MagicMock
 from httpx import AsyncClient
 
 from app.ml.rag.generator import _generate
-from google.genai.errors import ServerError
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _make_trek(name="Everest Base Camp", region="Himalaya", difficulty="Hard",
                altitude=5364, duration_days=14, season="Autumn",
@@ -32,100 +21,28 @@ def _make_trek(name="Everest Base Camp", region="Himalaya", difficulty="Hard",
     return t
 
 
-def _make_server_error(code: int) -> ServerError:
-    """Create a real ServerError instance (must inherit BaseException to be raisable)."""
-    try:
-        return ServerError(f"Service unavailable", code)
-    except Exception:
-        pass
-    try:
-        return ServerError(code)
-    except Exception:
-        pass
-    class FakeServerError(ServerError):
-        def __init__(self, c):
-            self.code = c
-            self.message = f"Error {c}"
-    return FakeServerError(code)
+def test_empty_input_avoids_generation():
+    assert _generate([], "Describe this trail") is None
 
 
-# ---------------------------------------------------------------------------
-# Unit: generator retry + fallback logic
-# ---------------------------------------------------------------------------
-
-class TestGeneratorRetry:
-
-    def test_returns_answer_on_first_success(self):
-        treks = [_make_trek()]
-        mock_response = MagicMock()
-        mock_response.text = "The trek is 14 days long."
-
-        with patch("app.ml.rag.generator.client") as mock_client:
-            mock_client.models.generate_content.return_value = mock_response
-            result = _generate(treks, "How long is EBC?")
-
-        assert result == "The trek is 14 days long."
-        assert mock_client.models.generate_content.call_count == 1
-
-    def test_retries_once_on_503_then_succeeds(self):
-        treks = [_make_trek()]
-        mock_response = MagicMock()
-        mock_response.text = "14 days."
-        err_503 = _make_server_error(503)
-
-        with patch("app.ml.rag.generator.client") as mock_client:
-            with patch("app.ml.rag.generator.time.sleep"):
-                mock_client.models.generate_content.side_effect = [err_503, mock_response]
-                result = _generate(treks, "How long?")
-
-        assert result == "14 days."
-        assert mock_client.models.generate_content.call_count == 2
-
-    def test_falls_back_to_second_model_after_503_exhausted(self):
-        treks = [_make_trek()]
-        mock_response = MagicMock()
-        mock_response.text = "Fallback answer."
-        err_503 = _make_server_error(503)
-
-        def side_effect(*args, **kwargs):
-            model = kwargs.get("model", "")
-            if "3.8" in model:
-                raise err_503
-            return mock_response
-
-        with patch("app.ml.rag.generator.client") as mock_client:
-            with patch("app.ml.rag.generator.time.sleep"):
-                mock_client.models.generate_content.side_effect = side_effect
-                result = _generate(treks, "question")
-
-        assert result == "Fallback answer."
-
-    def test_returns_busy_message_when_all_models_503(self):
-        treks = [_make_trek()]
-        err_503 = _make_server_error(503)
-
-        with patch("app.ml.rag.generator.client") as mock_client:
-            with patch("app.ml.rag.generator.time.sleep"):
-                mock_client.models.generate_content.side_effect = err_503
-                result = _generate(treks, "question")
-
-        assert "demand" in result.lower() or "try again" in result.lower()
-
-    def test_empty_treks_list_still_calls_model(self):
-        mock_response = MagicMock()
-        mock_response.text = "I don't have enough information."
-
-        with patch("app.ml.rag.generator.client") as mock_client:
-            mock_client.models.generate_content.return_value = mock_response
-            result = _generate([], "Which trek is best?")
-
-        assert isinstance(result, str)
-        assert len(result) > 0
+@pytest.mark.parametrize("choice", ["", "9", "invented", "-1"])
+def test_invalid_selection(choice):
+    with patch("app.ml.rag.generator.client") as provider:
+        provider.models.generate_content.return_value.text = choice
+        with pytest.raises(ValueError):
+            _generate([_make_trek()], "Describe the trail")
 
 
-# ---------------------------------------------------------------------------
+def test_model_may_decline_or_select_only_supplied_sources():
+    trek = _make_trek()
+    with patch("app.ml.rag.generator.client") as provider:
+        provider.models.generate_content.return_value.text = "NONE"
+        assert _generate([trek], "Describe this") is None
+        provider.models.generate_content.return_value.text = "0"
+        assert _generate([trek], "Describe this") is trek
+
+
 # Unit: embedder build_trek_content
-# ---------------------------------------------------------------------------
 
 class TestBuildTrekContent:
 
@@ -154,9 +71,7 @@ class TestBuildTrekContent:
         assert " |  | " not in content
 
 
-# ---------------------------------------------------------------------------
 # Integration: POST /api/v1/chat/
-# ---------------------------------------------------------------------------
 
 class TestChatEndpoint:
 
@@ -172,37 +87,47 @@ class TestChatEndpoint:
         )
         assert resp.status_code == 422
 
-    async def test_chat_returns_answer(self, client: AsyncClient, user_token: str):
-        mock_response = MagicMock()
-        mock_response.text = "Everest Base Camp is a classic trek."
+    async def test_selected_context(self, client, user_token, test_trek, test_batch):
+        headers = {"Authorization": f"Bearer {user_token}"}
+        body = {"trek_id": str(test_trek.id), "question": "How long and how much?"}
+        response = await client.post("/api/v1/chat/", headers=headers, json=body)
+        assert response.status_code == 200
+        assert response.json()["sources"][0]["id"] == body["trek_id"]
+        assert "5000" in response.json()["answer"] and "14 days" in response.json()["answer"]
+        for invalid in ({"trek_id": "bad"}, {"question": " "}, {"question": "a" * 401}):
+            response = await client.post("/api/v1/chat/", headers=headers, json=body | invalid)
+            assert response.status_code == 422
 
-        with patch("app.ml.rag.retriever.embed_query", return_value=[0.0] * 768):
-            with patch("app.ml.rag.generator.client") as mock_client:
-                mock_client.models.generate_content.return_value = mock_response
-                resp = await client.post(
-                    "/api/v1/chat/",
-                    headers={"Authorization": f"Bearer {user_token}"},
-                    json={"question": "Tell me about Everest"},
-                )
+    async def test_provider_failure_is_not_an_answer(self, client, user_token, test_trek):
+        with patch("app.ml.rag.generator.client") as provider:
+            provider.models.generate_content.side_effect = TimeoutError()
+            response = await client.post("/api/v1/chat/", headers={"Authorization": f"Bearer {user_token}"},
+                                         json={"trek_id": str(test_trek.id), "question": "Describe this trail"})
+            assert response.status_code == 503
+            assert provider.models.generate_content.call_count == 1
 
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "answer" in data
-        assert len(data["answer"]) > 0
+    async def test_embedding_failure(self, client, user_token):
+        with patch("app.ml.rag.retriever.embed_query", side_effect=TimeoutError()):
+            response = await client.post("/api/v1/chat/", headers={"Authorization": f"Bearer {user_token}"},
+                                         json={"question": "Describe a valley"})
+            assert response.status_code == 503
 
-    async def test_chat_503_returns_200_with_busy_message(self, client: AsyncClient, user_token: str):
-        err_503 = _make_server_error(503)
+    async def test_comparison_does_not_hide_second_schedule(self, db, client, user_token, test_trek, test_batch):
+        from app.models.trek import Trek
+        from app.models.trek_batch import TrekBatch
 
-        with patch("app.ml.rag.retriever.embed_query", return_value=[0.0] * 768):
-            with patch("app.ml.rag.generator.client") as mock_client:
-                with patch("app.ml.rag.generator.time.sleep"):
-                    mock_client.models.generate_content.side_effect = err_503
-                    resp = await client.post(
-                        "/api/v1/chat/",
-                        headers={"Authorization": f"Bearer {user_token}"},
-                        json={"question": "Any treks?"},
-                    )
-
-        assert resp.status_code == 200
-        answer = resp.json()["answer"]
-        assert "demand" in answer.lower() or "try again" in answer.lower()
+        other = Trek(name="Other trek", region="Nepal", duration_days=4, description="Ridge", difficulty="Easy")
+        db.add(other)
+        await db.flush()
+        for index in range(21):
+            db.add(TrekBatch(trek_id=test_trek.id, start_date=test_batch.start_date,
+                             end_date=test_batch.end_date, price=5000, seats_total=2, seats_available=2))
+        db.add(TrekBatch(trek_id=other.id, start_date=test_batch.end_date, end_date=test_batch.end_date,
+                         price=3500, seats_total=2, seats_available=2))
+        await db.flush()
+        headers = {"Authorization": f"Bearer {user_token}"}
+        body = {"trek_id": str(test_trek.id), "question": "What costs less than ₹6000?"}
+        result = await client.post("/api/v1/chat/", headers=headers, json=body)
+        assert "5000" in result.json()["answer"]
+        result = await client.post("/api/v1/chat/", headers=headers, json=body | {"compare_with": other.name})
+        assert "3500" in result.json()["answer"] and len(result.json()["sources"]) == 2

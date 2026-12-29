@@ -13,12 +13,14 @@ const statusColor: Record<string, string> = {
 
 export default function MyPlannedTreksPage() {
   const [treks, setTreks] = useState<PlannedTrek[]>([]);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     proxyFetch<PlannedTrek[]>("planned-treks/my")
       .then(setTreks)
-      .catch(() => setTreks([]))
+      .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
 
@@ -33,11 +35,15 @@ export default function MyPlannedTreksPage() {
   }
 
   async function handleSubmit(id: string) {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       const updated = await proxyFetch<PlannedTrek>(`planned-treks/${id}/submit`, { method: "POST" });
       setTreks((prev) => prev.map((t) => (t.id === id ? updated : t)));
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : "Submit failed");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -52,10 +58,15 @@ export default function MyPlannedTreksPage() {
         </Link>
       </div>
 
-      {treks.length === 0 ? (
+      {error ? <p role="alert">{error}</p> : treks.length === 0 ? (
         <p className="text-sm text-gray-600">No plans yet.</p>
       ) : (
         <ul className="flex flex-col gap-4">
+          {treks.some(t => t.status === "draft") && <li className="text-sm text-gray-700">
+            Submitting locks your draft. If approved, the trek name, description, region, difficulty,
+            dates, price and capacity will appear in the catalogue, even for a private plan.
+            Keep personal details in private notes and participant fields.
+          </li>}
           {treks.map((t) => (
             <li key={t.id} className="border rounded-lg p-4">
               <div className="flex items-start justify-between gap-4">
@@ -68,13 +79,13 @@ export default function MyPlannedTreksPage() {
                     {t.status}
                   </span>
                 </div>
-                <div className="flex gap-2 shrink-0 flex-wrap justify-end">
+                <div className="flex gap-2 flex-wrap justify-end">
                   <Link href={`/planned-treks/${t.id}`} className="text-sm underline">View</Link>
                   {t.status === "draft" && (
                     <>
                       <Link href={`/planned-treks/${t.id}/edit`} className="text-sm underline">Edit</Link>
-                      <button onClick={() => handleSubmit(t.id)} className="text-sm underline text-blue-700">Submit</button>
-                      <button onClick={() => handleDelete(t.id)} className="text-sm underline text-red-600">Delete</button>
+                      <button disabled={submitting} onClick={() => handleSubmit(t.id)} className="text-sm underline text-blue-700">Submit</button>
+                      <button disabled={submitting} onClick={() => handleDelete(t.id)} className="text-sm underline text-red-600">Delete</button>
                     </>
                   )}
                 </div>

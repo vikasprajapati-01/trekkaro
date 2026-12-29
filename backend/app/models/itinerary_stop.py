@@ -2,10 +2,14 @@ import uuid
 import datetime
 from sqlalchemy import ForeignKey, String, Integer, Date
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Index
 from app.db.base import Base
 
 class ItineraryStop(Base):
     __tablename__ = "itinerary_stops"
+    __table_args__ = (
+        Index("ix_itinerary_stops_planned_trek_id_stop_order", "planned_trek_id", "stop_order"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     planned_trek_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("planned_treks.id"))

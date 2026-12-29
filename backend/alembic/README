@@ -1,1 +1,1 @@
-Generic single-database configuration.
+Trekkaro uses a single PostgreSQL migration chain. Provision the vector extension before the first vector column. See ../../docs/testing.md for isolated migration verification, legacy backfill risks and the distinction between test connections and application TLS. See ../../docs/operations.md for release and rollback checks. Never apply migrations to a real environment as part of a test.

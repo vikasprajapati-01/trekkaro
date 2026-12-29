@@ -13,7 +13,7 @@ def to_paise(amount_rupees) -> int:
 
 async def create_order(amount_rupees, receipt: str) -> dict:
     payload = {"amount": to_paise(amount_rupees), "currency": "INR", "receipt": receipt}
-    return await asyncio.to_thread(client.order.create, payload)
+    return await asyncio.to_thread(client.order.create, payload, timeout=10)
 
 
 def verify_signature(order_id: str, payment_id: str, signature: str) -> bool:
@@ -28,7 +28,33 @@ def verify_signature(order_id: str, payment_id: str, signature: str) -> bool:
         return False
 
 
-async def refund_payment(payment_id: str, amount_rupees) -> dict:
+def verify_webhook(body: bytes, signature: str) -> bool:
+    if not signature or not settings.razorpay_webhook_secret:
+        return False
+    try:
+        return client.utility.verify_webhook_signature(
+            body.decode("utf-8"), signature, settings.razorpay_webhook_secret
+        )
+    except (razorpay.errors.SignatureVerificationError, UnicodeError, TypeError):
+        return False
+
+
+async def fetch_payment(payment_id: str) -> dict:
+    return await asyncio.to_thread(client.payment.fetch, payment_id, timeout=10)
+
+
+async def order_payments(order_id: str) -> list[dict]:
+    result = await asyncio.to_thread(client.order.payments, order_id, timeout=10)
+    return result["items"]
+
+
+async def payment_refunds(payment_id: str) -> list[dict]:
+    result = await asyncio.to_thread(client.payment.fetch_multiple_refund, payment_id, timeout=10)
+    return result["items"]
+
+
+async def refund_payment(payment_id: str, amount_rupees, receipt: str) -> dict:
     return await asyncio.to_thread(
-        client.payment.refund, payment_id, {"amount": to_paise(amount_rupees)}
+        client.payment.refund, payment_id,
+        {"amount": to_paise(amount_rupees), "receipt": receipt}, timeout=10,
     )

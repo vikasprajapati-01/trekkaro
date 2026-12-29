@@ -18,6 +18,11 @@ def now_ist() -> datetime.datetime:
     return datetime.datetime.now(IST)
 
 
+def next_start_date(now: datetime.datetime | None = None) -> datetime.date:
+    local = (now or now_ist()).astimezone(IST)
+    return local.date() + datetime.timedelta(days=int(local.time() >= DEPARTURE_TIME))
+
+
 def refund_quote(amount_paid, start_date: datetime.date, now: datetime.datetime | None = None):
     """Returns (refund_amount, percent), or None if the trek has already departed."""
     remaining = departure_datetime(start_date) - (now or now_ist())

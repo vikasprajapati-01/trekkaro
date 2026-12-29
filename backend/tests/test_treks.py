@@ -1,6 +1,4 @@
-import pytest
 from httpx import AsyncClient
-from tests.helpers import auth
 
 
 async def test_list_treks_public(client: AsyncClient, test_trek, test_batch):

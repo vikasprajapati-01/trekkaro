@@ -14,6 +14,7 @@ export default function BookingPage() {
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     proxyFetch<BookingDetail>(`bookings/${id}`)
@@ -22,10 +23,13 @@ export default function BookingPage() {
   }, [id]);
 
   async function cancel() {
+    if (!booking || cancelling || booking.cancel_refund_percent == null) return;
     setCancelling(true);
     setError("");
     try {
-      const updated = await proxyFetch<BookingDetail>(`bookings/${id}/cancel`, { method: "POST" });
+      const updated = await proxyFetch<BookingDetail>(
+        `bookings/${id}/cancel?expected_refund_percent=${booking.cancel_refund_percent}`, { method: "POST" }
+      );
       setBooking(updated);
       setConfirming(false);
     } catch (e) {
@@ -35,11 +39,25 @@ export default function BookingPage() {
     }
   }
 
+  async function checkPayment() {
+    setChecking(true);
+    setError("");
+    try {
+      setBooking(await proxyFetch<BookingDetail>(`bookings/${id}/reconcile`, { method: "POST" }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
   if (!booking) {
     return <main className="p-8">{error ? <p className="text-red-600">{error}</p> : "Loading..."}</main>;
   }
 
   const refund = booking.cancel_refund_amount ?? 0;
+  const free = booking.payment_status === "free";
+  const processed = ["refunded", "partially_refunded"].includes(booking.payment_status);
 
   return (
     <main className="p-8 max-w-lg mx-auto">
@@ -59,9 +77,21 @@ export default function BookingPage() {
             <li key={i}>{p || `Participant ${i + 1}`}</li>
           ))}
         </ul>
-        <p className="font-medium">Amount paid: {money(booking.amount_paid)}</p>
-        {booking.status === "cancelled" && (
-          <p className="text-gray-700">Refunded: {money(booking.refund_amount)}</p>
+        <p className="font-medium">{free ? "Free community booking" : `Amount paid ₹${booking.amount_paid}`}</p>
+        {!free && <p role="status">Payment status · {booking.payment_status.replaceAll("_", " ")}</p>}
+        {booking.status === "cancelled" && !free && (
+          <p>{processed ? "Refund processed" : "Refund amount under review"} · {money(booking.refund_amount)}</p>
+        )}
+        {booking.status === "expired" && <p>Checkout expired. A verified late charge qualifies for a full refund.</p>}
+        {["order_unknown", "reconciliation_required", "capture_time_unknown", "refund_unknown", "refund_failed"].includes(booking.payment_status) &&
+          <p role="alert">This payment needs review. Keep your reference and contact the organizer before paying again.</p>}
+        {!free && !processed && booking.status !== "booked" && (
+          <>
+            <p>If your account was debited, check the status before paying again. Keep your booking reference for support.</p>
+            <button onClick={checkPayment} disabled={checking} className="border rounded py-2">
+              {checking ? "Checking…" : "Check payment or refund"}
+            </button>
+          </>
         )}
       </div>
 
@@ -85,13 +115,16 @@ export default function BookingPage() {
       {confirming && (
         <div className="mt-6 border border-red-300 rounded-lg p-4 flex flex-col gap-3">
           <p className="font-medium">Cancel this booking?</p>
+          {free ? <p>Your seats will be released. No payment was taken.</p> : <>
           <p className="text-sm">
             You will be refunded <strong>{money(refund)}</strong> ({booking.cancel_refund_percent}%) to your
             original payment method. {money(booking.amount_paid - refund)} is non-refundable.
           </p>
           <p className="text-xs text-gray-600">
-            Refund policy: 90% if you cancel more than 12 hours before departure, 80% within 12 hours of departure.
+            Cancel at least 12 hours before departure for a 90% refund, or later before departure for 80%.
+            Cancellation closes at 06:00 IST on the start date.
           </p>
+          </>}
           <div className="flex gap-3">
             <button
               onClick={cancel}

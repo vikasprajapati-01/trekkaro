@@ -8,20 +8,19 @@ import TrekForm, { TrekFormValues } from "@/components/TrekForm";
 
 export default function AdminPage() {
   const { user, loading } = useAuth();
-  const [treks, setTreks] = useState<Trek[]>([]);
+  const [treks, setTreks] = useState<Trek[] | null>(null);
   const [error, setError] = useState("");
   const [formKey, setFormKey] = useState(0);
 
-  const loadTreks = useCallback(async () => {
-    try {
-      setTreks(await proxyFetch<Trek[]>("admin/treks"));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
+  const loadTreks = useCallback((signal?: AbortSignal) =>
+    proxyFetch<Trek[]>("admin/treks", { signal }).then(setTreks)
+      .catch((e: Error) => { if (!signal?.aborted) setError(e.message); }), []);
 
   useEffect(() => {
-    if (user?.role === "admin") loadTreks();
+    if (user?.role !== "admin") return;
+    const controller = new AbortController();
+    void loadTreks(controller.signal);
+    return () => controller.abort();
   }, [user, loadTreks]);
 
   async function createTrek(values: TrekFormValues) {
@@ -50,11 +49,14 @@ export default function AdminPage() {
         <Link href="/admin/bookings" className="underline text-sm block mb-3">View all bookings</Link>
         {error && <p className="text-red-600 text-sm mb-2">{error}</p>}
         <ul className="flex flex-col gap-2">
-          {treks.map((t) => (
+          {!treks && !error && <li>Loading…</li>}
+          {treks?.length === 0 && <li>No treks yet.</li>}
+          {treks?.map((t) => (
             <li key={t.id} className="border rounded p-3 flex items-center justify-between">
               <div>
                 <p className="font-medium">{t.name}</p>
                 <p className="text-sm text-gray-600">{t.region} · {t.difficulty}</p>
+                <p className="text-sm">AI index · {t.embedding_status ?? "unknown"}</p>
               </div>
               <div className="flex gap-3 text-sm">
                 <Link href={`/admin/treks/${t.id}`} className="underline">Manage</Link>

@@ -13,9 +13,7 @@ How it works:
 
 from __future__ import annotations
 import math
-from typing import Sequence
 
-# ── vocabulary ───────────────────────────────────────────────────────────────
 
 DIFFICULTIES = ["easy", "moderate", "hard"]
 SEASONS = ["spring", "summer", "autumn", "winter"]
@@ -28,7 +26,6 @@ REGIONS = [
 VECTOR_LEN = len(DIFFICULTIES) + len(SEASONS) + len(REGIONS) + 2  # +altitude +duration
 
 
-# ── vector helpers ───────────────────────────────────────────────────────────
 
 def _one_hot(value: str, vocab: list[str]) -> list[float]:
     v = value.lower().strip()
@@ -83,7 +80,6 @@ def _mean_vector(vectors: list[list[float]]) -> list[float] | None:
     return [sum(v[i] for v in vectors) / n for i in range(VECTOR_LEN)]
 
 
-# ── public API ───────────────────────────────────────────────────────────────
 
 def rank_treks(
     candidate_treks: list[dict],       # list of trek dicts with the fields below

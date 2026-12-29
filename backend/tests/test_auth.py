@@ -12,8 +12,8 @@ async def test_register_and_login_flow(client: AsyncClient, db):
 
     email = "newuser@example.com"
 
-    # Register — mock email sending so it doesn't hit Gmail
-    with mock.patch("app.api.v1.endpoints.auth.send_otp_email"):
+    # Delivery and rollback are covered separately with a mocked Resend SDK.
+    with mock.patch("app.api.v1.endpoints.auth.send_otp_email") as send:
         res = await client.post("/api/v1/auth/register", json={
             "email": email, "password": "Pass123!", "name": "New User"
         })
@@ -30,12 +30,13 @@ async def test_register_and_login_flow(client: AsyncClient, db):
     res = await client.post("/api/v1/auth/login", json={"email": email, "password": "Pass123!"})
     assert res.status_code == 403
 
-    # Verify OTP — read the code directly from the DB
+    # Only the email recipient should see the actual code.
     from sqlalchemy import select
     from app.models.user import User
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one()
-    otp = user.otp_code
+    otp = send.await_args.args[1]
+    assert user.otp_code != otp
 
     res = await client.post("/api/v1/auth/verify-otp", json={"email": email, "otp": otp})
     assert res.status_code == 200

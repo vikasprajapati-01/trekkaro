@@ -1,4 +1,4 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+import { API as API_BASE_URL } from "./server-auth";
 
 export class ApiError extends Error {
   status: number;
@@ -9,9 +9,18 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`);
+  const res = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store", signal: AbortSignal.timeout(10000) });
   if (!res.ok) {
     throw new ApiError(res.status, `API error: ${res.status} ${res.statusText}`);
   }
   return res.json();
+}
+
+export async function catalogue(params: URLSearchParams) {
+  const response = await fetch(`${API_BASE_URL}/api/v1/treks/?${params}`, {
+    cache: "no-store", signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new ApiError(response.status, "Could not load the catalogue");
+  const treks: import("./types").CatalogueTrek[] = await response.json();
+  return { treks, total: Number(response.headers.get("X-Total-Count") ?? treks.length) };
 }

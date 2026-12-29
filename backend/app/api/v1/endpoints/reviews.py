@@ -1,5 +1,6 @@
 import uuid
-import datetime
+from app.core.booking_rules import now_ist
+from sqlalchemy.dialects.postgresql import insert
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +18,7 @@ router = APIRouter()
 
 async def _has_completed_booking(user_id: uuid.UUID, trek_id: uuid.UUID, db: AsyncSession) -> bool:
     """True if the user has a 'booked' booking on a batch of this trek whose end_date is past today."""
-    today = datetime.date.today()
+    today = now_ist().date()
     result = await db.execute(
         select(Booking)
         .join(TrekBatch, Booking.batch_id == TrekBatch.id)
@@ -45,16 +46,13 @@ async def create_review(
             detail="You can only review a trek after completing it.",
         )
 
-    existing = await db.execute(
-        select(Review).where(Review.user_id == user.id, Review.trek_id == trek_id)
+    review = await db.scalar(
+        insert(Review).values(user_id=user.id, trek_id=trek_id, rating=body.rating, text=body.text)
+        .on_conflict_do_nothing(index_elements=["user_id", "trek_id"]).returning(Review)
     )
-    if existing.scalar_one_or_none():
-        raise HTTPException(status_code=409, detail="You have already reviewed this trek.")
-
-    review = Review(user_id=user.id, trek_id=trek_id, rating=body.rating, text=body.text)
-    db.add(review)
+    if review is None:
+        raise HTTPException(409, "You have already reviewed this trek.")
     await db.commit()
-    await db.refresh(review)
     return review
 
 
