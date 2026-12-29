@@ -145,15 +145,33 @@ test("reduced motion and unavailable WebGL keep the hero searchable", async ({pa
   await expect(page).toHaveURL(/q=Dayara/);
 });
 
+test("price bounds can be corrected without losing the current results", async ({page}) => {
+  await page.goto("/treks?available=false");
+  const filters = page.locator("form.filters");
+  await expect(page.getByRole("button", {name:/Remove Open seats/})).toHaveCount(0);
+  await filters.getByLabel("Min ₹").fill("4200");
+  await filters.getByLabel("Max ₹").fill("2000");
+  await filters.getByText("Apply filters").click();
+  await expect(filters.getByRole("alert")).toContainText("Maximum price");
+  await expect(filters.getByLabel("Max ₹")).toBeFocused();
+  await expect(page.getByRole("link",{name:"Dayara Bugyal"})).toBeVisible();
+  await filters.getByLabel("Max ₹").fill("4200");
+  await filters.getByText("Apply filters").click();
+  await expect(page).toHaveURL(/min_price=4200&max_price=4200/);
+  await expect(filters.getByRole("alert")).toHaveCount(0);
+});
+
 test("mobile filters close on Escape, survive history and can be removed", async ({page}) => {
   await page.setViewportSize({width:375,height:800});
   await page.goto("/treks");
   const trigger=page.getByRole("button",{name:"Filters",exact:true});
   await trigger.click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("Region",{exact:true}).fill("Goa");
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
   await trigger.click();
-  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByLabel("Region",{exact:true})).toHaveValue("");
   await dialog.getByLabel("Difficulty").selectOption("Moderate");
   await dialog.getByRole("button",{name:"Apply filters"}).click();
   const chip=page.getByRole("button",{name:"Remove Difficulty Moderate"});

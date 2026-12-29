@@ -9,7 +9,10 @@ const pageSize = 12;
 export const metadata = {title:"Explore treks"};
 
 async function Results({params,page}:{params:URLSearchParams; page:number}) {
-  const href = (n:number) => `/treks?${params}&page=${n}`;
+  const href = (n:number) => `/treks?${new URLSearchParams({...Object.fromEntries(params), page:String(n)})}`;
+  if (params.has("max_price") && Number(params.get("min_price")) > Number(params.get("max_price"))) {
+    return <p role="alert">Maximum price must be at least the minimum price.</p>;
+  }
   const result = await catalogue(new URLSearchParams({
     ...Object.fromEntries(params), offset:String((page-1)*pageSize), limit:String(pageSize),
   })).catch(()=>null);
@@ -31,7 +34,10 @@ export default async function TreksPage({searchParams}:PageProps<"/treks">) {
   const params = new URLSearchParams();
   for (const field of ["q","region","difficulty","min_price","max_price","max_days","available","sort"]) {
     const value = raw[field];
-    if (typeof value === "string" && value.trim()) params.set(field,value.trim());
+    if (typeof value !== "string" || !value.trim()) continue;
+    if (field === "available") {
+      if (["true","1","yes","on","y","t"].includes(value.trim().toLowerCase())) params.set(field,"true");
+    } else params.set(field,value.trim());
   }
   const page = Math.max(1,Math.min(100000,parseInt(String(raw.page),10)||1));
   return <main className="catalogue">
