@@ -60,6 +60,26 @@ test("a trek question includes the current ID and displays a source", async ({co
   await expect(page.getByRole("link", {name:"Source · Dayara Bugyal"})).toBeVisible();
 });
 
+test("incomplete departures keep the homepage and catalogue usable", async ({page}) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/");
+  const departures = page.locator("#departures");
+  await expect(departures.getByRole("link", {name:"Forest Pass"})).toBeVisible();
+  await expect(departures.locator("time")).toHaveAttribute("datetime", "2030-05-01");
+  await expect(departures.getByText("Date unavailable")).toHaveCount(2);
+  await expect(departures.getByText(/Sold out|Free option/)).toHaveCount(0);
+
+  await page.goto("/treks?q=incomplete");
+  const cards = page.locator(".trek-card");
+  await expect(cards.getByText("Date unavailable")).toHaveCount(2);
+  await expect(cards.locator("time")).toHaveCount(0);
+  await expect(cards.first().getByText(/Sold out|Free option/)).toHaveCount(0);
+  await expect(cards.last().getByText("Sold out")).toBeVisible();
+  await expect(cards.last().getByText("Free option")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("no results and failed search have different messages", async ({page}) => {
   await page.goto("/treks?q=empty");
   await expect(page.locator("#content").getByText(/No treks match/)).toBeVisible();

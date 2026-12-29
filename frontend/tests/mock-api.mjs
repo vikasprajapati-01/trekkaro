@@ -19,6 +19,15 @@ createServer((req, res) => {
   if (path === "/health") return send({});
   if (path === "/treks") {
     if (searchParams.get("q") === "offline") return send({}, 503);
+    if (searchParams.get("sort") === "departure" && searchParams.get("limit") === "3") {
+      // Older catalogue responses only included the basic trek fields.
+      return send([trek, {id:"pass", name:"Forest Pass", region:trek.region, difficulty:"Easy", duration_days:2},
+        {...trek, id:"lake", name:"High Lake", next_departure:"not-a-date"}]);
+    }
+    if (searchParams.get("q") === "incomplete") return send([
+      {...trek, next_departure:null, available_seats:null, from_price:null},
+      {...trek, id:"valley", name:"Green Valley", next_departure:"2030-02-30", available_seats:0, from_price:0},
+    ]);
     return send(searchParams.get("q") === "empty" ? [] : [trek]);
   }
   if (path === "/treks/slow-reviews") return send({...trek, id:"slow-reviews", batches:[batch]});

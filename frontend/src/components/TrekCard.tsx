@@ -11,6 +11,16 @@ import SaveTrek from "./SaveTrek";
 const date = new Intl.DateTimeFormat("en-IN", { day:"numeric", month:"short", year:"numeric", timeZone:"UTC" });
 const covers = ["/daylight.webp","/summit.webp","/dawn.webp"];
 
+function DepartureDate({value}: {value: CatalogueTrek["next_departure"]}) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Date unavailable";
+  const departure = new Date(value);
+  // Reject impossible calendar dates that JavaScript rolls into the following month.
+  if (!Number.isFinite(departure.getTime()) || departure.toISOString().slice(0, 10) !== value) {
+    return "Date unavailable";
+  }
+  return <time dateTime={value}>{date.format(departure)}</time>;
+}
+
 export default function TrekCards({treks}:{treks:CatalogueTrek[]}) {
   const {user,loading,error} = useAuth();
   const {data,retry} = useResource<WishlistTrek[]>(user ? "wishlist" : null);
@@ -31,9 +41,11 @@ export default function TrekCards({treks}:{treks:CatalogueTrek[]}) {
           <h3><Link prefetch={false} href={`/treks/${trek.id}`}>{trek.name}</Link><ArrowUpRight size={20}/></h3>
           <p>{trek.duration_days} {trek.duration_days === 1 ? "day" : "days"} · {trek.difficulty}</p>
           <div className="row">
-            <div><p><CalendarDays size={16}/><time dateTime={trek.next_departure}>{date.format(new Date(trek.next_departure))}</time></p>
-              <p>{trek.available_seats > 0 ? "Places available" : "Sold out"}</p></div>
-            <strong>{trek.from_price > 0 ? `From ₹${trek.from_price.toLocaleString("en-IN")}` : "Free option"}</strong>
+            <div><p><CalendarDays size={16}/><DepartureDate value={trek.next_departure}/></p>
+              {typeof trek.available_seats === "number" && trek.available_seats >= 0 &&
+                <p>{trek.available_seats > 0 ? "Places available" : "Sold out"}</p>}</div>
+            {typeof trek.from_price === "number" && trek.from_price >= 0 &&
+              <strong>{trek.from_price > 0 ? `From ₹${trek.from_price.toLocaleString("en-IN")}` : "Free option"}</strong>}
           </div>
         </div>
       </article>)}
