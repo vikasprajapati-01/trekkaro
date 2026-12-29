@@ -1,5 +1,3 @@
-import pytest
-import uuid
 import unittest.mock as mock
 from decimal import Decimal
 from httpx import AsyncClient
@@ -14,7 +12,7 @@ FAKE_ORDER = {
 
 
 async def test_create_booking(client: AsyncClient, user_token, test_trek, test_batch):
-    with mock.patch("app.api.v1.endpoints.bookings.razorpay_service.create_order", return_value=FAKE_ORDER):
+    with mock.patch("app.api.v1.endpoints.bookings.razorpay_service.create_order", return_value=dict(FAKE_ORDER, amount=1000000)):
         res = await client.post("/api/v1/bookings/", headers=auth(user_token), json={
             "batch_id": str(test_batch.id),
             "participant_count": 2,
@@ -118,3 +116,17 @@ async def test_refund_rule():
     past_date = datetime.date.today() - datetime.timedelta(days=1)
     result = refund_quote(amount, past_date)
     assert result is None   # already departed, cannot cancel
+
+
+def test_exact_refund_boundaries_and_rounding():
+    from datetime import date, timedelta
+    from app.core.booking_rules import departure_datetime, refund_quote
+
+    start = date(2030, 2, 1)
+    departure = departure_datetime(start)
+    assert departure.isoformat() == "2030-02-01T06:00:00+05:30"
+    threshold = departure - timedelta(hours=12)
+    amount = Decimal("100.05")
+    assert refund_quote(amount, start, threshold) == (Decimal("90.05"), 90)
+    assert refund_quote(amount, start, threshold + timedelta(microseconds=1)) == (Decimal("80.04"), 80)
+    assert refund_quote(amount, start, departure) is None

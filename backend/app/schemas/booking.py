@@ -1,12 +1,22 @@
 import uuid
 import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class BookingCreate(BaseModel):
+    checkout_key: uuid.UUID | None = None
+    expected_total_paise: int | None = Field(default=None, ge=0, strict=True)
+    expected_start_date: datetime.date | None = None
+    expected_end_date: datetime.date | None = None
     batch_id: uuid.UUID
-    participant_count: int = Field(ge=1)
-    participant_names: list[str] = []  # optional; missing names are stored as empty
+    participant_count: int = Field(ge=1, le=1000)
+    participant_names: list[Annotated[str, Field(max_length=150)]] = Field(default_factory=list)
+
+
+class FreeBookingOut(BaseModel):
+    booking_id: uuid.UUID
+    free: Literal[True] = True
 
 
 class OrderOut(BaseModel):
@@ -19,9 +29,12 @@ class OrderOut(BaseModel):
 
 
 class PaymentVerifyIn(BaseModel):
-    razorpay_order_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
+    razorpay_order_id: str = Field(pattern=r"^order_[A-Za-z0-9]+$")
+    razorpay_payment_id: str = Field(pattern=r"^pay_[A-Za-z0-9]+$")
+    razorpay_signature: str = Field(min_length=1, max_length=256, pattern=r"^[a-zA-Z0-9]+$")
+
+
+EXPIRABLE_PAYMENTS = ("unpaid", "payment_failed")
 
 
 class BookingOut(BaseModel):
@@ -36,6 +49,14 @@ class BookingOut(BaseModel):
     payment_status: str
     refund_amount: float
     created_at: datetime.datetime
+    checkout_expires_at: datetime.datetime | None = None
+
+    @model_validator(mode="after")
+    def display_expired_checkout(self):
+        if (self.status == "pending" and self.payment_status in EXPIRABLE_PAYMENTS
+                and self.checkout_expires_at and self.checkout_expires_at <= datetime.datetime.utcnow()):
+            self.status = "expired"
+        return self
 
 
 class BookingDetailOut(BookingOut):

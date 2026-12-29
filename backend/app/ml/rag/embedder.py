@@ -1,11 +1,16 @@
+import math
 from google import genai
 from google.genai import types
 from app.core.config import settings
 
 client = genai.Client(
     api_key=settings.google_api_key,
-    http_options=types.HttpOptions(api_version="v1"),
+    http_options=types.HttpOptions(api_version="v1", timeout=9000, retry_options=types.HttpRetryOptions(attempts=1)),
 )
+
+def valid_vector(values):
+    return values is not None and len(values) == 768 and all(math.isfinite(x) for x in values) and any(values)
+
 
 def embed_text(text: str) -> list[float]:
     response = client.models.embed_content(

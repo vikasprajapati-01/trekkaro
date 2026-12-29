@@ -1,75 +1,99 @@
-import pytest
+import os
+import sys
 import uuid
+from contextlib import ExitStack
+
+import pytest
 from httpx import AsyncClient, ASGITransport
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from fastapi import Request, Response
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from tests.bootstrap import IsolationError, NetworkGuard, secure_process
+from tests.providers import configure_test_app
+
+# Test modules import endpoints during collection, before fixtures can run.
+if "app.core.config" in sys.modules or "app.main" in sys.modules:
+    raise IsolationError("Application loaded before test isolation")
+if any(k in os.environ for k in ("TREK_TEST_RUN", "TEST_DATABASE_URL", "TEST_REDIS_URL")):
+    targets, guard = secure_process()
+else:
+    targets, guard = None, NetworkGuard()
+    sys.addaudithook(guard)
+
+isolation = ExitStack()
+configure_test_app(isolation, targets)
 
 from app.main import app
-from app.core.config import settings
-from app.db.session import get_db
+from app.core.limiter import LoginRateLimit, RegisterRateLimit, ChatRateLimit
+from app.db import session as database
 from app.models.user import User
 from app.core.security import hash_password
-from tests.helpers import get_token, auth
+from tests.helpers import get_token
+from tests.provision import verified_engine
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if "test_engine" in item.fixturenames:
+            item.add_marker(pytest.mark.integration)
+
+
+def pytest_sessionfinish(session):
+    if guard.attempts:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_unconfigure():
+    isolation.close()
+
+
+@pytest.fixture(scope="session")
+async def test_engine():
+    if targets is None:
+        pytest.fail("Database tests require python backend/run_tests.py")
+    engine = await verified_engine(targets)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
 
 
 @pytest.fixture()
-async def connection():
-    """Fresh async connection for each test."""
-    db_url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://", 1).split("?")[0]
-    engine = create_async_engine(db_url, echo=False, connect_args={"ssl": "require"})
-    async with engine.connect() as conn:
-        yield conn
-    await engine.dispose()
-
-
-@pytest.fixture(autouse=True)
-async def transaction(connection):
-    """Wrap every test in a transaction that is always rolled back."""
-    await connection.begin_nested()
-    yield
-    await connection.rollback()
+def independent_sessions(test_engine, monkeypatch):
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    monkeypatch.setattr(database, "async_session", factory)
+    return factory
 
 
 @pytest.fixture()
-async def db(connection, transaction):
-    """AsyncSession bound to the test connection — commit() is a no-op flush."""
-    session_factory = async_sessionmaker(
-        bind=connection, class_=AsyncSession, expire_on_commit=False
-    )
-    async with session_factory() as session:
-        async def safe_commit():
-            await session.flush()
-        session.commit = safe_commit
-        yield session
-
-
-@pytest.fixture(scope="session", autouse=True)
-async def init_limiter():
-    """Override rate-limit dependencies so they are no-ops in tests."""
-    from app.core.limiter import LoginRateLimit, RegisterRateLimit
-
-    async def _noop(request: Request, response: Response):
-        pass
-
-    app.dependency_overrides[LoginRateLimit] = _noop
-    app.dependency_overrides[RegisterRateLimit] = _noop
-    yield
-    app.dependency_overrides.pop(LoginRateLimit, None)
-    app.dependency_overrides.pop(RegisterRateLimit, None)
+async def db(test_engine):
+    # Session commits release savepoints. The outer transaction owns cleanup.
+    async with test_engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            factory = async_sessionmaker(
+                connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            )
+            async with factory() as session:
+                yield session
+        finally:
+            await transaction.rollback()
 
 
 @pytest.fixture()
-async def client(db):
-    """HTTPX test client with DB override."""
+async def client(db, monkeypatch):
     async def override_get_db():
         yield db
 
-    app.dependency_overrides[get_db] = override_get_db
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as c:
-        yield c
-    app.dependency_overrides.pop(get_db, None)  # only remove get_db
+    async def no_limit():
+        pass
+
+    overrides = app.dependency_overrides
+    monkeypatch.setitem(overrides, database.get_db, override_get_db)
+    monkeypatch.setitem(overrides, LoginRateLimit, no_limit)
+    monkeypatch.setitem(overrides, RegisterRateLimit, no_limit)
+    monkeypatch.setitem(overrides, ChatRateLimit, no_limit)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
 
 
 @pytest.fixture()
@@ -115,7 +139,6 @@ async def admin_token(client, admin_user):
 @pytest.fixture()
 async def test_trek(db):
     from app.models.trek import Trek
-    import datetime
     trek = Trek(
         id=uuid.uuid4(),
         name="Everest Base Camp",

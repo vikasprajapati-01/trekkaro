@@ -18,3 +18,6 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     otp_code: Mapped[str | None] = mapped_column(String, nullable=True)
     otp_expires_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+    otp_sent_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+    otp_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    session_version: Mapped[int] = mapped_column(Integer, default=0)

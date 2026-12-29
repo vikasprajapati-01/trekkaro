@@ -1,44 +1,27 @@
-"""
-Finds the top-k most relevant treks for a query using pgvector cosine similarity.
-
-Why cosine similarity: query and document embeddings are unit-normalised by
-the Gemini API, so cosine similarity == dot product — fast and accurate.
-"""
-
+"""Rank only current embeddings. Cosine distance does not require unit vectors."""
 import asyncio
-from sqlalchemy import select, text
+from app.core.observability import event
+from time import perf_counter
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.trek import Trek
 from app.models.trek_embedding import TrekEmbedding
-from app.ml.rag.embedder import embed_query
+from app.ml.rag.embedder import embed_query, valid_vector
 
 
-async def retrieve(query: str, db: AsyncSession, top_k: int = 3) -> list[Trek]:
-    """
-    Embed the query, then find the top_k trek_embeddings by cosine similarity.
-    Returns the full Trek ORM objects.
-    """
-    # Embed the query in a thread (google-generativeai is sync)
-    query_vec = await asyncio.to_thread(embed_query, query)
 
-    # pgvector operator: <=> is cosine distance (lower = more similar)
-    # We cast the Python list to a vector literal for the query.
-    vec_literal = "[" + ",".join(str(x) for x in query_vec) + "]"
+async def retrieve(query: str, db: AsyncSession, top_k=3, max_distance=0.35):
+    start = perf_counter()
+    try:
+        vector = await asyncio.wait_for(asyncio.to_thread(embed_query, query), 10)
+        if not valid_vector(vector):
+            raise ValueError("Invalid query embedding")
+    finally:
+        event("query_embedding", duration_ms=round((perf_counter() - start) * 1000, 2))
 
-    result = await db.execute(
-        select(TrekEmbedding)
-        .order_by(text(f"embedding <=> '{vec_literal}'::vector"))
-        .limit(top_k)
-    )
-    embeddings = result.scalars().all()
-
-    if not embeddings:
-        return []
-
-    trek_ids = [e.trek_id for e in embeddings]
-    treks_result = await db.execute(select(Trek).where(Trek.id.in_(trek_ids)))
-    treks_by_id = {t.id: t for t in treks_result.scalars().all()}
-
-    # Return in similarity order (embeddings list is already ordered)
-    return [treks_by_id[e.trek_id] for e in embeddings if e.trek_id in treks_by_id]
+    distance = TrekEmbedding.embedding.cosine_distance(vector)
+    statement = (select(Trek).join(TrekEmbedding, Trek.id == TrekEmbedding.trek_id)
+                 .where(Trek.embedding_status == "ready", distance <= max_distance)
+                 .order_by(distance, Trek.id).limit(top_k))
+    return list(await db.scalars(statement))

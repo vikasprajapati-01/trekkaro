@@ -1,17 +1,35 @@
 "use client";
-import { useEffect, useState } from "react";
+import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
 import { User } from "@/lib/types";
 
-export function useAuth() {
+const Session = createContext<{
+  user: User | null; loading: boolean; error: boolean;
+  verificationEmail: string; setVerificationEmail: (email: string) => void;
+}>({
+  user: null, loading: true, error: false, verificationEmail: "", setVerificationEmail: () => {},
+});
+
+export function useAuth() { return useContext(Session); }
+
+export function SessionProvider({ children }: {children: ReactNode}) {
   const [user, setUser] = useState<User | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState("");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
+    const controller = new AbortController();
+    fetch("/api/auth/me", { signal: controller.signal })
+      .then((res) => {
+        if (res.status === 401) return null;
+        if (!res.ok) throw new Error("Session unavailable");
+        return res.json();
+      })
       .then(setUser)
-      .finally(() => setLoading(false));
+      .catch(() => { if (!controller.signal.aborted) setError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, []);
 
-  return { user, loading };
+  return createElement(Session.Provider, { value: { user, loading, error, verificationEmail, setVerificationEmail } }, children);
 }

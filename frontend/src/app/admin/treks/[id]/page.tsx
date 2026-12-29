@@ -14,25 +14,25 @@ export default function AdminTrekPage() {
   const { user, loading } = useAuth();
   const [trek, setTrek] = useState<Trek | null>(null);
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [editing, setEditing] = useState<Batch | null>(null);
   const [batchForm, setBatchForm] = useState(emptyBatch);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const [t, b] = await Promise.all([
-        proxyFetch<Trek>(`treks/${id}`),
-        proxyFetch<Batch[]>(`admin/treks/${id}/batches`),
-      ]);
+  const load = useCallback((signal?: AbortSignal) =>
+    Promise.all([
+      proxyFetch<Trek>(`treks/${id}`, { signal }),
+      proxyFetch<Batch[]>(`admin/treks/${id}/batches`, { signal }),
+    ]).then(([t, b]) => {
       setTrek(t);
       setBatches(b);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [id]);
+    }).catch((e: Error) => { if (!signal?.aborted) setError(e.message); }), [id]);
 
   useEffect(() => {
-    if (user?.role === "admin") load();
+    if (user?.role !== "admin") return;
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [user, load]);
 
   async function updateTrek(values: TrekFormValues) {
@@ -45,16 +45,17 @@ export default function AdminTrekPage() {
     e.preventDefault();
     setError("");
     try {
-      await proxyFetch(`admin/treks/${id}/batches`, {
-        method: "POST",
+      await proxyFetch(editing ? `admin/batches/${editing.id}` : `admin/treks/${id}/batches`, {
+        method: editing ? "PUT" : "POST",
         body: JSON.stringify({
           start_date: batchForm.start_date,
           end_date: batchForm.end_date,
-          price: Number(batchForm.price),
+          price: editing?.approved_free && Number(batchForm.price) === 0 ? undefined : Number(batchForm.price),
           seats_total: Number(batchForm.seats_total),
           guide_name: batchForm.guide_name || null,
         }),
       });
+      setEditing(null);
       setBatchForm(emptyBatch);
       await load();
     } catch (err) {
@@ -75,7 +76,7 @@ export default function AdminTrekPage() {
   if (loading) return <main className="p-8">Loading...</main>;
   if (!user || user.role !== "admin") return <main className="p-8">Admins only.</main>;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
   const input = "border rounded px-3 py-2";
   const setB = (key: keyof typeof emptyBatch) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setBatchForm({ ...batchForm, [key]: e.target.value });
@@ -83,9 +84,9 @@ export default function AdminTrekPage() {
   return (
     <main className="p-8 max-w-5xl mx-auto">
       <Link href="/admin" className="text-sm underline">← Back to treks</Link>
-      {error && <p className="text-red-600 text-sm mt-2">{error}</p>}
+      {error && <p role="alert" className="text-red-600 text-sm mt-2">{error}</p>}
       {!trek ? (
-        <p className="mt-4">Loading trek...</p>
+        error ? null : <p className="mt-4">Loading trek...</p>
       ) : (
         <div className="grid md:grid-cols-2 gap-8 mt-4">
           <section>
@@ -110,19 +111,24 @@ export default function AdminTrekPage() {
                       {b.guide_name ? ` · ${b.guide_name}` : ""}
                     </p>
                   </div>
+                  <a href="#batch" className="underline p-2" onClick={() => {
+                    setEditing(b);
+                    setBatchForm({ ...b, guide_name: b.guide_name ?? "", price: String(b.price), seats_total: String(b.seats_total) });
+                  }}>Edit</a>
                   <button onClick={() => deleteBatch(b.id)} className="text-red-600">Delete</button>
                 </li>
               ))}
             </ul>
 
-            <h3 className="font-semibold mb-2">Add batch</h3>
+            <h3 id="batch" className="font-semibold mb-2">{editing ? "Edit batch" : "Add batch"}</h3>
             <form onSubmit={addBatch} className="flex flex-col gap-3">
-              <input type="date" value={batchForm.start_date} onChange={setB("start_date")} className={input} required />
-              <input type="date" value={batchForm.end_date} onChange={setB("end_date")} className={input} required />
-              <input type="number" min={0} placeholder="Price (₹)" value={batchForm.price} onChange={setB("price")} className={input} required />
-              <input type="number" min={1} placeholder="Total seats" value={batchForm.seats_total} onChange={setB("seats_total")} className={input} required />
-              <input placeholder="Guide name (optional)" value={batchForm.guide_name} onChange={setB("guide_name")} className={input} />
-              <button type="submit" className="bg-gray-900 text-white rounded py-2">Add batch</button>
+              <input aria-label="Start date" type="date" value={batchForm.start_date} onChange={setB("start_date")} className={input} required />
+              <input aria-label="End date" type="date" value={batchForm.end_date} onChange={setB("end_date")} className={input} required />
+              <input type="number" min={editing?.approved_free ? 0 : 1} step="0.01" aria-label="Price (₹)" placeholder="Price (₹)" value={batchForm.price} onChange={setB("price")} className={input} required />
+              <input type="number" min={1} aria-label="Total seats" placeholder="Total seats" value={batchForm.seats_total} onChange={setB("seats_total")} className={input} required />
+              <input aria-label="Guide name (optional)" placeholder="Guide name (optional)" value={batchForm.guide_name} onChange={setB("guide_name")} className={input} />
+              <button type="submit" className="bg-gray-900 text-white rounded py-2">{editing ? "Save batch" : "Add batch"}</button>
+              {editing && <button type="button" onClick={() => { setEditing(null); setBatchForm(emptyBatch); }}>Cancel edit</button>}
             </form>
           </section>
         </div>

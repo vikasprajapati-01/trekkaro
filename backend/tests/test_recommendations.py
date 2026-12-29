@@ -1,25 +1,20 @@
 """
-Phase 6 — Recommendation engine tests.
+Recommendation baseline and API tests.
 
 Part 1: Unit tests for engine.py (no DB, no HTTP).
 Part 2: Integration test for GET /api/v1/treks/recommended.
 """
 
 import uuid
-import datetime
 from decimal import Decimal
-import pytest
 from httpx import AsyncClient
 
 from app.ml.recommender.engine import trek_vector, rank_treks, VECTOR_LEN
-from app.models.trek import Trek
-from app.models.trek_batch import TrekBatch
 from app.models.booking import Booking
 from app.models.wishlist import Wishlist
 from tests.helpers import auth, get_token
 
 
-# ── helpers ───────────────────────────────────────────────────────────────────
 
 def _make_candidate(
     trek_id=None,
@@ -42,7 +37,6 @@ def _make_candidate(
     }
 
 
-# ── Part 1: unit tests ────────────────────────────────────────────────────────
 
 def test_vector_length():
     """trek_vector must always return a vector of exactly VECTOR_LEN floats."""
@@ -152,7 +146,6 @@ def test_all_treks_seen_returns_empty():
     assert result == []
 
 
-# ── Part 2: integration test ──────────────────────────────────────────────────
 
 async def test_recommended_requires_auth(client: AsyncClient):
     res = await client.get("/api/v1/treks/recommended")

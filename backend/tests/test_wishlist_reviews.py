@@ -1,4 +1,3 @@
-import pytest
 import uuid
 import datetime
 from decimal import Decimal
@@ -56,14 +55,8 @@ async def test_review_full_flow(client: AsyncClient, db, normal_user, test_trek)
     db.add(booking)
     await db.flush()
 
-    # get a token for normal_user
     from tests.helpers import get_token
-    from httpx import AsyncClient as AC
-    token = await get_token(
-        # re-use the already-constructed client via fixture indirection
-        # simplest: login directly
-        client, normal_user.email, "Pass123!"
-    )
+    token = await get_token(client, normal_user.email, "Pass123!")
 
     res = await client.get(f"/api/v1/reviews/{test_trek.id}/can-review", headers=auth(token))
     assert res.json()["can_review"] is True

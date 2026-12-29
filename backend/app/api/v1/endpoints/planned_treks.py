@@ -1,7 +1,8 @@
 import uuid
-from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select, func
+from app.services.plans import plan_details
+from app.core.booking_rules import next_start_date
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -11,14 +12,13 @@ from app.models.itinerary_stop import ItineraryStop
 from app.models.planned_trek_participant import PlannedTrekParticipant
 from app.models.planned_trek_like import PlannedTrekLike
 from app.schemas.planned_trek import (
-    PlannedTrekCreate, PlannedTrekUpdate, PlannedTrekOut, StopCreate, StopUpdate, StopOut,
+    PlannedTrekCreate, PlannedTrekUpdate, PlannedTrekOut, PublicPlannedTrek,
+    StopCreate, StopUpdate, StopOut,
 )
 from app.api.v1.endpoints.auth import get_current_user
 
 from fastapi.security import OAuth2PasswordBearer
 from fastapi import Security
-from jose import JWTError
-from app.core.security import decode_token
 
 _optional_bearer = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
@@ -28,14 +28,7 @@ async def get_optional_user(
 ) -> User | None:
     if not token:
         return None
-    try:
-        payload = decode_token(token)
-        user_id = payload.get("sub")
-        if not user_id:
-            return None
-        return await db.get(User, uuid.UUID(user_id))
-    except (JWTError, ValueError):
-        return None
+    return await get_current_user(token, db)
 
 router = APIRouter()
 
@@ -46,34 +39,8 @@ REQUIRED_FIELDS = [
 ]
 
 
-async def _get_stops(planned_trek_id: uuid.UUID, db: AsyncSession) -> list[ItineraryStop]:
-    result = await db.execute(
-        select(ItineraryStop)
-        .where(ItineraryStop.planned_trek_id == planned_trek_id)
-        .order_by(ItineraryStop.order)
-    )
-    return result.scalars().all()
-
-
-async def _get_participants(planned_trek_id: uuid.UUID, db: AsyncSession) -> list[str | None]:
-    result = await db.execute(
-        select(PlannedTrekParticipant)
-        .where(PlannedTrekParticipant.planned_trek_id == planned_trek_id)
-    )
-    return [p.name for p in result.scalars().all()]
-
-
 async def _build_out(pt: PlannedTrek, db: AsyncSession) -> PlannedTrekOut:
-    stops = await _get_stops(pt.id, db)
-    names = await _get_participants(pt.id, db)
-    return PlannedTrekOut(
-        **{c.name: getattr(pt, c.name) for c in pt.__table__.columns},
-        stops=[StopOut.model_validate(s) for s in stops],
-        participant_names=names,
-    )
-
-
-# ── User CRUD ──────────────────────────────────────────────────────────────
+    return (await plan_details([pt], db))[0]
 
 @router.post("/", response_model=PlannedTrekOut, status_code=201)
 async def create_planned_trek(
@@ -81,10 +48,10 @@ async def create_planned_trek(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if len(body.participant_names) > body.participant_count:
+        raise HTTPException(422, "Participant names exceed the group size")
     if body.planned_end_date < body.planned_start_date:
         raise HTTPException(400, "end_date cannot be before start_date")
-    if body.visibility not in ("private", "public"):
-        raise HTTPException(400, "visibility must be 'private' or 'public'")
 
     pt = PlannedTrek(
         user_id=user.id,
@@ -96,7 +63,7 @@ async def create_planned_trek(
         planned_start_date=body.planned_start_date,
         planned_end_date=body.planned_end_date,
         difficulty=body.difficulty,
-        expected_cost=Decimal(str(body.expected_cost)),
+        expected_cost=body.expected_cost,
         participant_count=body.participant_count,
         notes=body.notes,
         visibility=body.visibility,
@@ -124,33 +91,35 @@ async def my_planned_treks(
         .where(PlannedTrek.user_id == user.id)
         .order_by(PlannedTrek.planned_start_date)
     )
-    return [await _build_out(pt, db) for pt in result.scalars().all()]
+    return await plan_details(result.scalars().all(), db)
 
 
-@router.get("/public", response_model=list[PlannedTrekOut])
+@router.get("/public", response_model=list[PublicPlannedTrek])
 async def public_planned_treks(db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(PlannedTrek)
         .where(PlannedTrek.visibility == "public", PlannedTrek.status != "rejected")
         .order_by(PlannedTrek.likes_count.desc())
     )
-    return [await _build_out(pt, db) for pt in result.scalars().all()]
+    return result.scalars().all()
 
 
-@router.get("/{planned_trek_id}", response_model=PlannedTrekOut)
+def is_public(plan: PlannedTrek | None) -> bool:
+    return plan is not None and plan.visibility == "public" and plan.status != "rejected"
+
+
+@router.get("/{planned_trek_id}", response_model=PlannedTrekOut | PublicPlannedTrek)
 async def get_planned_trek(
     planned_trek_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    # user: User | None = Depends(get_current_user),
     user: User | None = Depends(get_optional_user),
 ):
     pt = await db.get(PlannedTrek, planned_trek_id)
-    if pt is None:
+    if pt and user and pt.user_id == user.id:
+        return await _build_out(pt, db)
+    if not is_public(pt):
         raise HTTPException(404, "Planned trek not found")
-    # private treks visible only to owner
-    if pt.visibility == "private" and (user is None or pt.user_id != user.id):
-        raise HTTPException(404, "Planned trek not found")
-    return await _build_out(pt, db)
+    return PublicPlannedTrek.model_validate(pt)
 
 
 @router.put("/{planned_trek_id}", response_model=PlannedTrekOut)
@@ -160,19 +129,28 @@ async def update_planned_trek(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
     if pt is None or pt.user_id != user.id:
         raise HTTPException(404, "Planned trek not found")
     if pt.status != "draft":
         raise HTTPException(400, "Only draft planned treks can be edited")
 
-    for field, value in body.model_dump(exclude_unset=True).items():
-        if field == "expected_cost" and value is not None:
-            value = Decimal(str(value))
+    changes = body.model_dump(exclude_unset=True)
+    names = changes.pop("participant_names", None)
+    if any(value is None and field != "notes" for field, value in changes.items()):
+        raise HTTPException(422, "Only notes can be cleared")
+    for field, value in changes.items():
         setattr(pt, field, value)
 
     if pt.planned_end_date < pt.planned_start_date:
         raise HTTPException(400, "end_date cannot be before start_date")
+    if names is not None:
+        await db.execute(delete(PlannedTrekParticipant).where(PlannedTrekParticipant.planned_trek_id == pt.id))
+        db.add_all([PlannedTrekParticipant(planned_trek_id=pt.id, name=name) for name in names])
+    count = await db.scalar(select(func.count()).select_from(PlannedTrekParticipant)
+                            .where(PlannedTrekParticipant.planned_trek_id == pt.id))
+    if count > pt.participant_count:
+        raise HTTPException(422, "Participant names exceed the group size")
     await db.commit()
     await db.refresh(pt)
     return await _build_out(pt, db)
@@ -184,11 +162,13 @@ async def delete_planned_trek(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
     if pt is None or pt.user_id != user.id:
         raise HTTPException(404, "Planned trek not found")
     if pt.status != "draft":
         raise HTTPException(400, "Only draft planned treks can be deleted")
+    for child in (ItineraryStop, PlannedTrekParticipant, PlannedTrekLike):
+        await db.execute(delete(child).where(child.planned_trek_id == pt.id))
     await db.delete(pt)
     await db.commit()
 
@@ -199,13 +179,17 @@ async def submit_planned_trek(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
     if pt is None or pt.user_id != user.id:
         raise HTTPException(404, "Planned trek not found")
     if pt.status != "draft":
         raise HTTPException(400, "Only draft planned treks can be submitted")
 
-    # check all required fields are non-empty
+    if pt.planned_start_date < next_start_date():
+        raise HTTPException(400, "Choose a departure that has not passed 06:00 IST.")
+    if 0 < pt.expected_cost < 1 or (pt.expected_cost == 0 and user.role != "user"):
+        raise HTTPException(400, "Enter at least ₹1. Only community users can request a free trek.")
+
     for field in REQUIRED_FIELDS:
         val = getattr(pt, field)
         if val is None or val == "":
@@ -217,7 +201,6 @@ async def submit_planned_trek(
     return await _build_out(pt, db)
 
 
-# ── Itinerary stops ────────────────────────────────────────────────────────
 
 @router.post("/{planned_trek_id}/stops", response_model=StopOut, status_code=201)
 async def add_stop(
@@ -226,7 +209,7 @@ async def add_stop(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
     if pt is None or pt.user_id != user.id:
         raise HTTPException(404, "Planned trek not found")
     if pt.status != "draft":
@@ -238,6 +221,12 @@ async def add_stop(
         notes=body.notes,
         planned_date=body.planned_date,
     )
+    stops = list(await db.scalars(select(ItineraryStop).where(
+        ItineraryStop.planned_trek_id == pt.id
+    ).order_by(ItineraryStop.order, ItineraryStop.id)))
+    stops.insert(stop.order - 1, stop)
+    for index, item in enumerate(stops, 1):
+        item.order = index
     db.add(stop)
     await db.commit()
     await db.refresh(stop)
@@ -252,7 +241,7 @@ async def update_stop(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
     if pt is None or pt.user_id != user.id:
         raise HTTPException(404, "Planned trek not found")
     if pt.status != "draft":
@@ -260,7 +249,18 @@ async def update_stop(
     stop = await db.get(ItineraryStop, stop_id)
     if stop is None or stop.planned_trek_id != planned_trek_id:
         raise HTTPException(404, "Stop not found")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    if any(changes.get(key, 1) is None for key in ("location", "order")):
+        raise HTTPException(422, "Location and order are required")
+    if "order" in changes:
+        stops = list(await db.scalars(select(ItineraryStop).where(
+            ItineraryStop.planned_trek_id == pt.id
+        ).order_by(ItineraryStop.order, ItineraryStop.id)))
+        stops.remove(stop)
+        stops.insert(changes.pop("order") - 1, stop)
+        for index, item in enumerate(stops, 1):
+            item.order = index
+    for field, value in changes.items():
         setattr(stop, field, value)
     await db.commit()
     await db.refresh(stop)
@@ -274,7 +274,7 @@ async def delete_stop(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
     if pt is None or pt.user_id != user.id:
         raise HTTPException(404, "Planned trek not found")
     if pt.status != "draft":
@@ -283,10 +283,29 @@ async def delete_stop(
     if stop is None or stop.planned_trek_id != planned_trek_id:
         raise HTTPException(404, "Stop not found")
     await db.delete(stop)
+    remaining = await db.scalars(select(ItineraryStop).where(
+        ItineraryStop.planned_trek_id == pt.id
+    ).order_by(ItineraryStop.order, ItineraryStop.id))
+    for index, item in enumerate(remaining, 1):
+        item.order = index
     await db.commit()
 
 
-# ── Likes ──────────────────────────────────────────────────────────────────
+
+@router.get("/{planned_trek_id}/like")
+async def like_status(
+    planned_trek_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    pt = await db.get(PlannedTrek, planned_trek_id)
+    if not is_public(pt):
+        raise HTTPException(404, "Planned trek not found")
+    liked = await db.scalar(select(PlannedTrekLike.id).where(
+        PlannedTrekLike.planned_trek_id == pt.id, PlannedTrekLike.user_id == user.id,
+    ))
+    return {"liked": liked is not None, "likes_count": pt.likes_count}
+
 
 @router.post("/{planned_trek_id}/like", status_code=201)
 async def like_planned_trek(
@@ -294,8 +313,8 @@ async def like_planned_trek(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
-    if pt is None or pt.visibility != "public":
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
+    if not is_public(pt):
         raise HTTPException(404, "Planned trek not found")
 
     existing = await db.execute(
@@ -305,12 +324,12 @@ async def like_planned_trek(
         )
     )
     if existing.scalar_one_or_none():
-        return {"detail": "Already liked"}
+        return {"liked": True, "likes_count": pt.likes_count}
 
     db.add(PlannedTrekLike(user_id=user.id, planned_trek_id=planned_trek_id))
     pt.likes_count += 1
     await db.commit()
-    return {"detail": "Liked"}
+    return {"liked": True, "likes_count": pt.likes_count}
 
 
 @router.delete("/{planned_trek_id}/like", status_code=200)
@@ -319,8 +338,8 @@ async def unlike_planned_trek(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pt = await db.get(PlannedTrek, planned_trek_id)
-    if pt is None:
+    pt = await db.get(PlannedTrek, planned_trek_id, with_for_update=True, populate_existing=True)
+    if not is_public(pt):
         raise HTTPException(404, "Planned trek not found")
 
     result = await db.execute(
@@ -336,4 +355,4 @@ async def unlike_planned_trek(
     await db.delete(row)
     pt.likes_count = max(0, pt.likes_count - 1)
     await db.commit()
-    return {"detail": "Unliked"}
+    return {"liked": False, "likes_count": pt.likes_count}

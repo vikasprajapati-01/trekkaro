@@ -1,0 +1,17 @@
+# Used only with compose.test.yml by the isolated browser runner.
+services:
+  tests:
+    # Only the guarded API joins the bridge that publishes a loopback port.
+    # PostgreSQL and Redis remain exclusively on the internal test network.
+    networks: [default, browser]
+    ports:
+      - "127.0.0.1:18765:8000"
+    command: ["sh", "-ec", "python -m tests.provision && exec python -m tests.browser_api"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 2s
+      retries: 35
+      timeout: 5s
+
+networks:
+  browser: {}

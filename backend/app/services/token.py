@@ -7,8 +7,8 @@ from app.schemas.auth import TokenOut
 
 
 async def issue_tokens(user: User, db: AsyncSession) -> TokenOut:
-    access = create_access_token(str(user.id), user.role)
-    refresh = create_refresh_token(str(user.id))
+    access = create_access_token(str(user.id), user.role, user.session_version)
+    refresh = create_refresh_token(str(user.id), user.session_version)
 
     db.add(RefreshToken(
         user_id=user.id,

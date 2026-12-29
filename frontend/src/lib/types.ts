@@ -1,13 +1,21 @@
 export interface Trek {
+  reason?: string;
+  embedding_status?: string;
   id: string;
   name: string;
   description: string;
   difficulty: string;
-  altitude: number;
+  altitude: number | null;
   duration_days: number;
-  season: string;
+  season: string | null;
   region: string;
   tags: string | null;
+}
+
+export interface CatalogueTrek extends Trek {
+  next_departure: string;
+  from_price: number;
+  available_seats: number;
 }
 
 export interface User {
@@ -23,6 +31,7 @@ export interface Batch {
   start_date: string;
   end_date: string;
   price: number;
+  approved_free: boolean;
   seats_total: number;
   seats_available: number;
   guide_name: string | null;
@@ -82,7 +91,7 @@ export interface WishlistTrek {
   name: string;
   difficulty: string;
   region: string;
-  season: string;
+  season: string | null;
 }
 
 export interface Review {
@@ -103,23 +112,26 @@ export interface ItineraryStop {
   planned_date: string | null;
 }
 
-export interface PlannedTrek {
+export interface PublicPlannedTrek {
   id: string;
-  user_id: string;
   name: string;
   description: string;
   region: string;
+  difficulty: string;
+  expected_cost: number;
+  visibility: string;
+  likes_count: number;
+}
+
+export interface PlannedTrek extends PublicPlannedTrek {
+  user_id: string;
   start_point: string;
   end_point: string;
   planned_start_date: string;
   planned_end_date: string;
-  difficulty: string;
-  expected_cost: number;
   participant_count: number;
   notes: string | null;
-  visibility: string;
   status: string;
-  likes_count: number;
   stops: ItineraryStop[];
   participant_names: (string | null)[];
 }

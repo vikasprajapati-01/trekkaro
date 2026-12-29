@@ -1,6 +1,7 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -24,14 +25,12 @@ async def add_wishlist(
     if trek is None:
         raise HTTPException(status_code=404, detail="Trek not found")
 
-    # already wishlisted — return 200 silently (idempotent)
-    existing = await db.execute(
-        select(Wishlist).where(Wishlist.user_id == user.id, Wishlist.trek_id == trek_id)
+    added = await db.scalar(
+        insert(Wishlist).values(user_id=user.id, trek_id=trek_id)
+        .on_conflict_do_nothing(index_elements=["user_id", "trek_id"]).returning(Wishlist.id)
     )
-    if existing.scalar_one_or_none():
+    if added is None:
         return {"detail": "Already in wishlist"}
-
-    db.add(Wishlist(user_id=user.id, trek_id=trek_id))
     await db.commit()
     return {"detail": "Added to wishlist"}
 
@@ -58,13 +57,9 @@ async def list_wishlist(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(Wishlist.trek_id).where(Wishlist.user_id == user.id)
+    treks = await db.execute(
+        select(Trek).join(Wishlist, Trek.id == Wishlist.trek_id).where(Wishlist.user_id == user.id)
     )
-    trek_ids = result.scalars().all()
-    if not trek_ids:
-        return []
-    treks = await db.execute(select(Trek).where(Trek.id.in_(trek_ids)))
     rows = treks.scalars().all()
     return [
         WishlistTrekOut(trek_id=t.id, name=t.name, difficulty=t.difficulty,

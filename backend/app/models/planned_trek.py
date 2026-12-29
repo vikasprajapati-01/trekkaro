@@ -2,10 +2,17 @@ import uuid
 import datetime
 from sqlalchemy import ForeignKey, String, Integer, Numeric, Date
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import CheckConstraint
 from app.db.base import Base
 
 class PlannedTrek(Base):
     __tablename__ = "planned_treks"
+    __table_args__ = (
+        CheckConstraint("participant_count > 0 AND likes_count >= 0 AND expected_cost >= 0", name="ck_plan_values"),
+        CheckConstraint("planned_end_date >= planned_start_date", name="ck_plan_dates"),
+        CheckConstraint("visibility IN ('private','public')", name="ck_visibility"),
+        CheckConstraint("status IN ('draft','submitted','approved','rejected')", name="ck_plan_state"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))

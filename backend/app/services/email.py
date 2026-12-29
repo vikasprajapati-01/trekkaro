@@ -2,6 +2,9 @@ import asyncio
 import resend
 from app.core.config import settings
 
+# Finish within the frontend authentication request deadline.
+resend.default_http_client = resend.RequestsClient(timeout=8)
+
 
 def _send(to_email: str, subject: str, html: str):
     resend.api_key = settings.resend_api_key

@@ -1,40 +1,73 @@
-name: Deploy
+name: Release backend
 
 on:
-  push:
-    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Publish an image, or redeploy after verifying Railway configuration
+        type: choice
+        required: true
+        options:
+          - publish
+          - redeploy
+      verified_revision:
+        description: For redeploy, confirm the configured image revision and completed migration review with the full Git SHA
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-release
+  cancel-in-progress: false
 
 jobs:
-  build-and-push:
-    runs-on: ubuntu-latest
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
 
+  publish:
+    if: inputs.operation == 'publish'
+    needs: checks
+    environment: release
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - name: Build and push
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
+        id: image
         with:
           context: ./backend
+          target: runtime
           push: true
-          tags: |
-            vikasprajapati01/trek-platform-backend:latest
-            vikasprajapati01/trek-platform-backend:${{ github.sha }}
+          tags: vikasprajapati01/trek-platform-backend:${{ github.sha }}
+      - name: Record immutable digest
+        run: echo "${{ steps.image.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
-    needs: build-and-push
+  redeploy:
+    needs: checks
+    if: inputs.operation == 'redeploy' && inputs.verified_revision == github.sha
+    environment: production
+    timeout-minutes: 10
     runs-on: ubuntu-latest
-
     steps:
-      - name: Install Railway CLI
-        run: npm install -g @railway/cli
-
-      - name: Deploy to Railway
+      - name: Check release configuration
+        env:
+          READY_URL: ${{ vars.RAILWAY_READY_URL }}
+          CLI_VERSION: ${{ vars.RAILWAY_CLI_VERSION }}
+        run: |
+          [[ "$READY_URL" == https://*/ready ]]
+          [[ "$CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install -g "@railway/cli@$CLI_VERSION"
+      - name: Redeploy the operator-verified Railway revision
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: railway redeploy --service trek-platform-backend --yes
+      - name: Check readiness
+        env:
+          READY_URL: ${{ vars.RAILWAY_READY_URL }}
+        run: curl --fail --silent --show-error --max-time 10 --retry 10 --retry-delay 5 --retry-all-errors "$READY_URL"
