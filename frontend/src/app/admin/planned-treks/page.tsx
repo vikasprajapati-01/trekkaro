@@ -1,4 +1,5 @@
 "use client";
+import { PageSkeleton } from "@/components/Loading";
 import { useEffect, useState } from "react";
 import { proxyFetch } from "@/lib/client-api";
 import { PlannedTrek } from "@/lib/types";
@@ -8,6 +9,8 @@ type Submission = Pick<PlannedTrek, "id" | "name" | "region" | "difficulty" | "d
 
 export default function AdminPlannedTreksPage() {
   const [treks, setTreks] = useState<Submission[]>([]);
+  const [message,setMessage] = useState("");
+  const [failure,setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -20,37 +23,44 @@ export default function AdminPlannedTreksPage() {
   }, []);
 
   async function handleApprove(id: string, free: boolean) {
-    if (!confirm(free ? "Publish this community trek with free booking?" : "Publish this paid trek?")) return;
+    if (busy || !confirm(free ? "Publish this community trek with free booking?" : "Publish this paid trek?")) return;
     setBusy(true);
+    setMessage("");
+    setFailure("");
     try {
       const res = await proxyFetch<{ detail: string; trek_id: string }>(`admin/planned-treks/${id}/approve?approve_free=${free}`, { method: "POST" });
-      alert(`Approved. Official trek ID: ${res.trek_id}`);
+      setMessage(`Approved. Official trek ID: ${res.trek_id}`);
       setTreks((prev) => prev.filter((t) => t.id !== id));
     } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : "Approve failed");
+      setFailure(e instanceof Error ? e.message : "Approve failed");
     } finally {
       setBusy(false);
     }
   }
 
   async function handleReject(id: string) {
-    if (!confirm("Reject this plan?")) return;
+    if (busy || !confirm("Reject this plan?")) return;
     setBusy(true);
+    setMessage("");
+    setFailure("");
     try {
       await proxyFetch(`admin/planned-treks/${id}/reject`, { method: "POST" });
+      setMessage("Submission rejected.");
       setTreks((prev) => prev.filter((t) => t.id !== id));
     } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : "Reject failed");
+      setFailure(e instanceof Error ? e.message : "Reject failed");
     } finally {
       setBusy(false);
     }
   }
 
-  if (loading) return <main className="p-8">Loading...</main>;
+  if (loading) return <PageSkeleton label="Loading submissions…"/>;
 
   return (
     <main className="p-8 max-w-3xl mx-auto">
       <h1 className="text-2xl font-bold mb-6">Planned Trek Reviews</h1>
+      <p role="status">{busy ? "Updating submission…" : message}</p>
+      {failure && <p role="alert">{failure}</p>}
       {error ? <p role="alert">{error}</p> : treks.length === 0 ? (
         <p className="text-sm text-gray-600">No plans awaiting review.</p>
       ) : (

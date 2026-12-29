@@ -12,6 +12,7 @@ export default function PlanForm({ initial, onSave }: {
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const input = Object.fromEntries(new FormData(event.currentTarget));
     const names = String(input.participant_names).split("\n").map(n => n.trim()).filter(Boolean);
     if (names.length > Number(input.participant_count)) {
@@ -37,6 +38,7 @@ export default function PlanForm({ initial, onSave }: {
 
   return (
     <form onSubmit={save} className="plan-form grid gap-4">
+      <h2>Route details</h2>
       <label>Plan name<input name="name" required defaultValue={initial?.name} /></label>
       <label>Region<input name="region" required defaultValue={initial?.region} /></label>
       <label>Description<textarea name="description" required defaultValue={initial?.description} /></label>
@@ -55,6 +57,7 @@ export default function PlanForm({ initial, onSave }: {
         <label>Group size<input name="participant_count" type="number" min="1" max="1000" required defaultValue={initial?.participant_count ?? 1} /></label>
       </div>
       <p className="text-sm">Enter ₹0 to request a free community trek. An admin must approve it before anyone can book.</p>
+      <h2 className="mt-4">Your group</h2>
       <label>Participant names (optional, one per line)
         <textarea name="participant_names" defaultValue={initial?.participant_names.join("\n")} />
       </label>

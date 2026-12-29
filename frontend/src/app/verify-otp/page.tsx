@@ -1,4 +1,6 @@
 "use client";
+import { AccountForm } from "@/components/AccountForm";
+import { PageSkeleton } from "@/components/Loading";
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -10,7 +12,7 @@ function VerifyOtpInner() {
   const { verificationEmail, setVerificationEmail } = useAuth();
   const [email, setEmail] = useState(verificationEmail);
   const [otp, setOtp] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"send" | "verify" | null>(null);
   const [message, setMessage] = useState("");
   const [seconds, setSeconds] = useState(params.get("sent") === "1" ? 60 : 0);
 
@@ -21,7 +23,8 @@ function VerifyOtpInner() {
   }, [seconds]);
 
   async function submit(resend: boolean) {
-    setBusy(true);
+    if (busy) return;
+    setBusy(resend ? "send" : "verify");
     setMessage("");
     try {
       const res = await fetch(resend ? "/api/auth/resend-otp" : "/api/auth/verify-otp", {
@@ -44,31 +47,29 @@ function VerifyOtpInner() {
     } catch {
       setMessage("Could not reach the server. Please try again.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   return (
-    <main className="p-8 max-w-sm mx-auto">
-      <h1 className="text-2xl font-bold mb-2">Verify your email</h1>
-      <p className="text-sm mb-6">Enter the latest six-digit code. Each code expires after ten minutes.</p>
+    <AccountForm title="Verify your email" intro="Enter the latest six-digit code. Each code expires after ten minutes.">
       <form onSubmit={(event) => { event.preventDefault(); void submit(false); }} className="grid gap-3">
         <label htmlFor="email">Email</label>
-        <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="border rounded px-3 py-2" required />
+        <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="border rounded px-3 py-2" required />
         <label htmlFor="otp">Verification code</label>
         <input id="otp" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" maxLength={6}
           value={otp} onChange={(e) => setOtp(e.target.value)} className="border rounded px-3 py-2" required />
         <p role="status" className="text-sm">{message}</p>
-        <button disabled={busy} className="bg-gray-900 text-white rounded py-2">Verify</button>
-        <button type="button" disabled={busy || !email || seconds > 0} onClick={() => submit(true)}
+        <button disabled={!!busy} className="bg-gray-900 text-white rounded py-2">{busy === "verify" ? "Verifying…" : "Verify"}</button>
+        <button type="button" disabled={!!busy || !email || seconds > 0} onClick={() => submit(true)}
           className="py-2 underline disabled:opacity-60">
-          {seconds > 0 ? `Resend in ${seconds}s` : "Send a new code"}
+          {busy === "send" ? "Sending…" : seconds > 0 ? `Resend in ${seconds}s` : "Send a new code"}
         </button>
       </form>
-    </main>
+    </AccountForm>
   );
 }
 
 export default function VerifyOtpPage() {
-  return <Suspense><VerifyOtpInner /></Suspense>;
+  return <Suspense fallback={<PageSkeleton/>}><VerifyOtpInner /></Suspense>;
 }

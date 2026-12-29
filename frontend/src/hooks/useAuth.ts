@@ -1,15 +1,25 @@
 "use client";
-import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { User } from "@/lib/types";
 
-const Session = createContext<{
+type SessionState = {
   user: User | null; loading: boolean; error: boolean;
   verificationEmail: string; setVerificationEmail: (email: string) => void;
-}>({
-  user: null, loading: true, error: false, verificationEmail: "", setVerificationEmail: () => {},
-});
+};
 
-export function useAuth() { return useContext(Session); }
+const initialSession: SessionState = {
+  user: null, loading: true, error: false, verificationEmail: "", setVerificationEmail: () => {},
+};
+const Session = createContext<SessionState>(initialSession);
+const subscribe = () => () => {};
+
+// A streamed section may hydrate after /me resolves. Its first render must
+// match the server markup before it reads the current client session.
+export function useAuth() {
+  const session = useContext(Session);
+  const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
+  return hydrated ? session : initialSession;
+}
 
 export function SessionProvider({ children }: {children: ReactNode}) {
   const [user, setUser] = useState<User | null>(null);

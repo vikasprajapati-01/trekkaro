@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { Skeleton } from "@/components/Loading";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { proxyFetch } from "@/lib/client-api";
@@ -10,6 +11,8 @@ export default function AdminPage() {
   const { user, loading } = useAuth();
   const [treks, setTreks] = useState<Trek[] | null>(null);
   const [error, setError] = useState("");
+  const [deleting,setDeleting] = useState("");
+  const [message,setMessage] = useState("");
   const [formKey, setFormKey] = useState(0);
 
   const loadTreks = useCallback((signal?: AbortSignal) =>
@@ -25,17 +28,24 @@ export default function AdminPage() {
 
   async function createTrek(values: TrekFormValues) {
     await proxyFetch("admin/treks", { method: "POST", body: JSON.stringify(values) });
+    setMessage("Trek created.");
     setFormKey((k) => k + 1); // remounts the form, which clears it
     await loadTreks();
   }
 
   async function deleteTrek(id: string) {
-    if (!confirm("Delete this trek?")) return;
+    if (deleting || !confirm("Delete this trek?")) return;
+    setDeleting(id);
+    setError("");
+    setMessage("");
     try {
       await proxyFetch(`admin/treks/${id}`, { method: "DELETE" });
+      setMessage("Trek deleted.");
       await loadTreks();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setDeleting("");
     }
   }
 
@@ -43,16 +53,17 @@ export default function AdminPage() {
   if (!user || user.role !== "admin") return <main className="p-8">Admins only.</main>;
 
   return (
-    <main className="p-8 max-w-4xl mx-auto grid md:grid-cols-2 gap-8">
+    <main className="p-8 max-w-full mx-auto grid md:grid-cols-2 gap-8">
       <section>
         <h1 className="text-2xl font-bold mb-4">Treks</h1>
         <Link href="/admin/bookings" className="underline text-sm block mb-3">View all bookings</Link>
-        {error && <p className="text-red-600 text-sm mb-2">{error}</p>}
+        <p role="status">{message}</p>
+        {error && <p role="alert" className="text-red-600 text-sm mb-2">{error}</p>}
         <ul className="flex flex-col gap-2">
-          {!treks && !error && <li>Loading…</li>}
+          {!treks && !error && <li><Skeleton label="Loading treks…"/></li>}
           {treks?.length === 0 && <li>No treks yet.</li>}
           {treks?.map((t) => (
-            <li key={t.id} className="border rounded p-3 flex items-center justify-between">
+            <li key={t.id} className="border rounded p-3 row">
               <div>
                 <p className="font-medium">{t.name}</p>
                 <p className="text-sm text-gray-600">{t.region} · {t.difficulty}</p>
@@ -60,7 +71,7 @@ export default function AdminPage() {
               </div>
               <div className="flex gap-3 text-sm">
                 <Link href={`/admin/treks/${t.id}`} className="underline">Manage</Link>
-                <button onClick={() => deleteTrek(t.id)} className="text-red-600">Delete</button>
+                <button disabled={!!deleting} onClick={() => deleteTrek(t.id)} className="text-red-600">{deleting === t.id ? "Deleting…" : "Delete"}</button>
               </div>
             </li>
           ))}

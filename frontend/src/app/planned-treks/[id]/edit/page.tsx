@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { LoadError, PageSkeleton } from "@/components/Loading";
 import Link from "next/link";
 import PlanForm from "@/components/PlanForm";
 import { proxyFetch } from "@/lib/client-api";
@@ -20,6 +21,7 @@ export default function EditPlanPage() {
   }, [path]);
 
   async function changeStop(stopId?: string, values?: FormData) {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -37,14 +39,14 @@ export default function EditPlanPage() {
     }
   }
 
-  if (!plan) return <main className="p-6">{error || "Loading draft…"}</main>;
+  if (!plan) return error ? <LoadError message={error}/> : <PageSkeleton label="Loading draft…"/>;
   if (plan.status !== "draft") return <main className="p-6">Only your own drafts can be edited.</main>;
   return <main className="mx-auto max-w-2xl p-6">
     <Link href="/planned-treks/my" className="underline">Back to my plans</Link>
     <h1 className="text-3xl font-semibold my-6">Edit draft</h1>
     <PlanForm initial={plan} onSave={setPlan} />
     <h2 className="text-xl font-semibold mt-10">Itinerary</h2>
-    <ol className="divide-y">
+    <ol className="itinerary">
       {plan.stops.map(s => <li key={s.id} className="flex flex-wrap gap-3 py-4">
         <div className="grow">{s.order}. {s.location} {s.planned_date}<p>{s.notes}</p></div>
         <button disabled={busy} className="underline" onClick={() => setEditing(s)}>Edit</button>
@@ -58,7 +60,7 @@ export default function EditPlanPage() {
       <label>Location<input name="location" defaultValue={editing?.location} required /></label>
       <label>Date (optional)<input name="planned_date" type="date" defaultValue={editing?.planned_date ?? ""} /></label>
       <label>Notes (optional)<input name="notes" defaultValue={editing?.notes ?? ""} /></label>
-      <button disabled={busy} className="bg-gray-900 text-white py-3 rounded">{editing ? "Update stop" : "Add stop"}</button>
+      <button disabled={busy} className="bg-gray-900 text-white py-3 rounded">{busy ? "Saving…" : editing ? "Update stop" : "Add stop"}</button>
       {editing && <button type="button" onClick={() => setEditing(undefined)}>Cancel edit</button>}
     </form>
   </main>;

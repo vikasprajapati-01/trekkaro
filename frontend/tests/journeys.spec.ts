@@ -75,7 +75,7 @@ test("representative routes fit small and large screens", async ({page,context})
     "/verify-otp", "/bookings/pending", "/planned-treks", "/admin/planned-treks"]) {
     await page.goto(path);
     await expect(page.locator("main h1").first()).toBeVisible();
-    for (const width of [320,375,390,768,1024,1440]) {
+    for (const width of [320,375,390,768,1024,1440,1920]) {
       await page.setViewportSize({width,height:850});
       if (path === "/" && width === 320) {
         await page.getByRole("button",{name:"Open menu"}).click();
@@ -105,4 +105,106 @@ test("a password reset fragment reaches the form without entering the request UR
   expect(requested.some(url => url.includes("fixture-reset"))).toBe(false);
   await page.goto("/reset-password?token=old-link");
   await expect(page.getByRole("heading", {name:"Reset password"})).toBeVisible();
+});
+
+test("reduced motion and unavailable WebGL keep the hero searchable", async ({page}) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("/");
+  const scene = page.locator(".scene");
+  await scene.locator("img").evaluate(img => (img as HTMLImageElement).decode());
+  await expect(scene.locator("canvas")).not.toHaveClass(/ready/);
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype,"getContext",{value:()=>null});
+  });
+  await page.reload();
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(scene.locator("canvas")).not.toHaveClass(/ready/);
+  await page.getByRole("searchbox").fill("Dayara");
+  await page.getByRole("button",{name:"Search", exact:true}).click();
+  await expect(page).toHaveURL(/q=Dayara/);
+});
+
+test("mobile filters close on Escape, survive history and can be removed", async ({page}) => {
+  await page.setViewportSize({width:375,height:800});
+  await page.goto("/treks");
+  const trigger=page.getByRole("button",{name:"Filters",exact:true});
+  await trigger.click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("Difficulty").selectOption("Moderate");
+  await dialog.getByRole("button",{name:"Apply filters"}).click();
+  const chip=page.getByRole("button",{name:"Remove Difficulty Moderate"});
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await expect(chip).toHaveCount(0);
+  await page.goBack();
+  await expect(chip).toBeVisible();
+  await page.goForward();
+  await expect(chip).toHaveCount(0);
+});
+
+test("booking information stays usable through slow and failed secondary requests", async ({context,page})=>{
+  await context.addCookies([{name:"access_token",value:"fixture",url:"http://127.0.0.1:18766"}]);
+  let release!:()=>void;
+  const pause=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/proxy/treks/recommended",async route=>{
+    await pause;
+    await route.fulfill({json:[]});
+  });
+  await page.route("**/api/proxy/wishlist",r=>r.fulfill({status:503,json:{}}),{times:1});
+  await page.goto("/dashboard");
+  await expect(page.getByText("Needs attention")).toBeVisible();
+  await expect(page.getByText("Loading Recommended for you…")).toBeAttached();
+  await page.getByRole("button",{name:"Retry"}).click();
+  await expect(page.getByText(/Save a trek with/)).toBeVisible();
+  release();
+  await expect(page.getByText(/Book or save a trek/)).toBeVisible();
+});
+
+test("long booking lists and names fit on narrow screens", async ({context,page})=>{
+  await context.addCookies([{name:"access_token",value:"fixture",url:"http://127.0.0.1:18766"}]);
+  await page.setViewportSize({width:320,height:800});
+  await page.route("**/api/proxy/bookings",r=>r.fulfill({json:Array.from({length:80},(_,i)=>({
+    id:String(i),trek_name:"Ridgeline".repeat(15),participant_count:2,start_date:"2035-02-01",
+    end_date:"2035-02-04",payment_status:i?"paid":"refund_processing",status:i?"booked":"cancelled",
+  }))}));
+  await page.goto("/dashboard");
+  await expect(page.locator(".history-row")).toHaveCount(80);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.getByLabel("Filter bookings").selectOption("Refunds");
+  await expect(page.locator(".history-row")).toHaveCount(1);
+});
+
+test("repeated wishlist activation sends a single request and waits for acknowledgement",async ({page,context})=>{
+  await context.addCookies([{name:"access_token",value:"fixture",url:"http://127.0.0.1:18766"}]);
+  let calls=0;
+  let release!:()=>void;
+  const pause=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/proxy/wishlist/ridge",async r=>{
+    calls++;
+    await pause;
+    await r.fulfill({json:{}});
+  });
+  await page.goto("/treks");
+  const save=page.locator(".heart");
+  await expect(save).toHaveAttribute("aria-pressed","false");
+  await save.dblclick();
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveAttribute("aria-pressed","false");
+  release();
+  await expect(save).toHaveAttribute("aria-pressed","true");
+  expect(calls).toBe(1);
+});
+
+test("streamed reviews hydrate after the administrator session resolves", async ({page,context})=>{
+  const errors:string[]=[];
+  page.on("pageerror", error=>errors.push(error.message));
+  await context.addCookies([{name:"access_token",value:"fixture",url:"http://127.0.0.1:18766"}]);
+  await page.goto("/treks/slow-reviews");
+  await expect(page.getByText("A delayed review")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Remove review"})).toBeVisible();
+  expect(errors).toEqual([]);
 });

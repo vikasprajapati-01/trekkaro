@@ -1,8 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Navigation, { Brand } from "@/components/Navigation";
-import "./globals.css";
 import { SessionProvider } from "@/hooks/useAuth";
+import localFont from "next/font/local";
+import "./globals.css";
+
+const sans = localFont({
+  src: "../../node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2",
+  weight: "200 800", variable: "--sans",
+});
+const display = localFont({
+  src: [
+    { path: "../../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2", style: "normal" },
+    { path: "../../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2", style: "italic" },
+  ],
+  variable: "--display", adjustFontFallback: "Times New Roman",
+});
+
 
 export const metadata: Metadata = {
   title: { default: "Trekkaro · Explore and book treks", template: "%s · Trekkaro" },
@@ -12,7 +26,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${sans.variable} ${display.variable}`}>
       <body>
         <a className="skip" href="#content">Skip to content</a>
         <SessionProvider>
