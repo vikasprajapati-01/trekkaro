@@ -41,6 +41,16 @@ async def main(stack):
         start = date.today() + timedelta(days=30)
         db.add(TrekBatch(trek_id=trail.id, start_date=start, end_date=start + timedelta(days=3),
                          seats_total=6, seats_available=6, price=4200))
+        for name, region, level, days, seats, price in [
+            ("Coorg Trails", "Western Ghats", "Moderate", 4, 3, 8000),
+            ("Everest Base Camp", "Himalaya", "Hard", 14, 12, 45000),
+        ]:
+            trek = Trek(name=name, region=region, difficulty=level, duration_days=days,
+                        description="Synthetic catalogue result")
+            db.add(trek)
+            await db.flush()
+            db.add(TrekBatch(trek_id=trek.id, start_date=start, end_date=start + timedelta(days=days),
+                             seats_total=seats, seats_available=seats, price=price))
         db.add(Review(user_id=admin.id, trek_id=trail.id, rating=4, text="Synthetic review"))
 
     # The real registration code still hashes and verifies the test email code.

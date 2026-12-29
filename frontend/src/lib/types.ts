@@ -13,9 +13,9 @@ export interface Trek {
 }
 
 export interface CatalogueTrek extends Trek {
-  next_departure?: string | null;
-  from_price?: number | null;
-  available_seats?: number | null;
+  next_departure: string;
+  from_price: number;
+  available_seats: number;
 }
 
 export interface User {

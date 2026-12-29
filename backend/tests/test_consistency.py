@@ -56,6 +56,77 @@ async def test_live_inventory_and_filters_with_cached_metadata(client, db, test_
         await cache.cache_delete(f"trek:metadata:{test_batch.trek_id}")
 
 
+async def test_catalogue_filters_and_counts_with_redis(client, db, test_batch):
+    coorg = Trek(name="Coorg Trails", region="Western Ghats", difficulty="Moderate",
+                 duration_days=4, description="Coffee estates")
+    db.add(coorg)
+    await db.flush()
+    start = test_batch.start_date + datetime.timedelta(days=1)
+    db.add(TrekBatch(trek_id=coorg.id, start_date=start, end_date=start + datetime.timedelta(days=4),
+                     seats_total=3, seats_available=3, price=8000))
+    await db.commit()
+
+    async def search(params, names, total=None):
+        result = await client.get("/api/v1/treks/", params=params)
+        assert result.status_code == 200
+        assert result.headers["X-Total-Count"] == str(len(names) if total is None else total)
+        assert [row["name"] for row in result.json()] == names
+        return result.json()
+
+    everest = "Everest Base Camp"
+    async with app.router.lifespan_context(app):
+        await search({}, [coorg.name, everest])
+        row, = await search({"q": "Coorg"}, [coorg.name])
+        assert row["next_departure"] == start.isoformat()
+        assert row["from_price"] == 8000 and row["available_seats"] == 3
+        await search({"q": "NEPAL"}, [everest])
+        await search({"q": "%"}, [])
+        filters = dict(q=" coorg ", region="ghats", difficulty="moderate", min_price=8000, max_days=4)
+        for key, value in filters.items():
+            await search({key: value}, [coorg.name])
+        await search({"max_price": 5000}, [everest])
+        await search(dict(filters, max_price=8000, available=True), [coorg.name])
+        await search(dict(filters, difficulty="hard"), [])
+        await search({"sort": "duration"}, [coorg.name, everest])
+        for sort in ("price", "departure"):
+            await search({"sort": sort, "limit": 1}, [everest], total=2)
+            await search({"sort": sort, "limit": 1, "offset": 1}, [coorg.name], total=2)
+        await search({"q": "Coorg", "offset": 1}, [], total=1)
+        test_batch.seats_available = 0
+        await db.commit()
+        await search({"available": True}, [coorg.name])
+        await search({"q": "Coorg"}, [coorg.name])
+
+
+async def test_departure_cutoff_across_discovery_and_checkout(client, test_batch, user_token, monkeypatch):
+    from app.api.v1.endpoints import bookings
+    from app.core import booking_rules
+
+    cutoff = departure_datetime(test_batch.start_date)
+    now = cutoff - datetime.timedelta(seconds=1)
+    monkeypatch.setattr(booking_rules, "now_ist", lambda: now)
+    monkeypatch.setattr(bookings, "now_ist", lambda: now)
+    order = AsyncMock(return_value={"id": "order_test", "amount": 500000, "currency": "INR"})
+    monkeypatch.setattr(bookings.razorpay_service, "create_order", order)
+    headers = auth(user_token)
+    url = "/api/v1/treks/"
+    detail = url + str(test_batch.trek_id)
+    payload = {"batch_id": str(test_batch.id), "participant_count": 1}
+    async with app.router.lifespan_context(app):
+        assert (await client.get(detail)).json()["batches"][0]["id"] == payload["batch_id"]
+        assert (await client.get(url + "recommended", headers=headers)).json()
+        assert (await client.post("/api/v1/bookings/", headers=headers, json=payload)).status_code == 201
+        # The end date is still two weeks away and the metadata cache is warm.
+        now = cutoff
+        assert (await client.get(detail)).json()["batches"] == []
+        assert (await client.get(url)).json() == []
+        assert (await client.get(url + "recommended", headers=headers)).json() == []
+        rejected = await client.post("/api/v1/bookings/", headers=headers, json=payload)
+        assert rejected.status_code == 400 and "departed" in rejected.json()["detail"]
+        order.assert_awaited_once()
+        await cache.cache_delete(f"trek:metadata:{test_batch.trek_id}")
+
+
 async def test_catalogue_prefers_open_departures_over_sold_out_bargains(client, db, test_batch):
     earlier = test_batch.start_date - datetime.timedelta(days=2)
     db.add(TrekBatch(trek_id=test_batch.trek_id, start_date=earlier, end_date=earlier,

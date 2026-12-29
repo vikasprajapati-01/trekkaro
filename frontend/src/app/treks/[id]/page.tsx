@@ -9,11 +9,15 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { notFound } from "next/navigation";
 import { TrekDetail, Review } from "@/lib/types";
 import TrekDetailClient from "./TrekDetailClient";
+import Departures from "./Departures";
 
 type Props = { params: Promise<{ id: string }> };
 
 // Share the catalogue read between metadata and page rendering for this request.
-const trekDetails = cache((id: string) => apiFetch<TrekDetail>(`/api/v1/treks/${id}`));
+const trekDetails = cache(async (id: string) => {
+  const trek = await apiFetch<TrekDetail>(`/api/v1/treks/${id}`);
+  return { ...trek, fetchedAt: Date.now() };
+});
 
 export async function generateMetadata({ params }: Props) {
   const { id } = await params;
@@ -23,7 +27,7 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function TrekDetailPage({ params }: Props) {
   const { id } = await params;
-  let trek: TrekDetail;
+  let trek: Awaited<ReturnType<typeof trekDetails>>;
   try {
     trek = await trekDetails(id);
   } catch (e) {
@@ -41,35 +45,7 @@ export default async function TrekDetailPage({ params }: Props) {
     <div className="layout-grid">
       <aside id="departures" className="panel">
         <h2 className="mb-5">Upcoming departures</h2>
-        {trek.batches.length === 0 ? (
-          <p className="text-sm text-gray-600">No upcoming batches.</p>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {trek.batches.map((b) => (
-              <li key={b.id} className="py-4 border-t border-stone-200 flex flex-wrap gap-3 items-center justify-between">
-                <div>
-                  <p className="font-medium">{b.start_date} → {b.end_date}</p>
-                  <p className="text-sm text-gray-600">
-                    {b.approved_free ? "Free community trek" : b.price >= 1 ? `₹${b.price} per person` : "Price unavailable"} · {b.seats_available} of {b.seats_total} seats left
-                    {b.guide_name ? ` · Guide: ${b.guide_name}` : ""}
-                  </p>
-                </div>
-                {b.price < 1 && !b.approved_free ? (
-                  <span className="text-sm">Unavailable</span>
-                ) : b.seats_available > 0 ? (
-                  <Link
-                    prefetch={false} href={`/treks/${trek.id}/book/${b.id}`}
-                    className="bg-gray-900 text-white text-sm rounded px-4 py-2 hover:bg-gray-700"
-                  >
-                    Book
-                  </Link>
-                ) : (
-                  <span className="text-sm text-red-600">Sold out</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <Departures trekId={trek.id} batches={trek.batches} initialTime={trek.fetchedAt}/>
 
         <p className="muted text-sm mt-5">Choose a departure to set your group size and review the total before booking.</p>
       </aside>

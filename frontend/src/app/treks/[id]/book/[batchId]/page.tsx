@@ -4,6 +4,7 @@ import { LoadError, Skeleton } from "@/components/Loading";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
+import { canBook, useDepartureClock } from "@/hooks/useDepartureClock";
 import { proxyFetch } from "@/lib/client-api";
 import { openCheckout } from "@/lib/razorpay";
 import { BookingOrder, TrekDetail } from "@/lib/types";
@@ -29,6 +30,7 @@ export default function BookPage() {
   }, [id]);
 
   const batch = trek?.batches.find((b) => b.id === batchId);
+  const now = useDepartureClock();
 
   function changeCount(value: number) {
     if (!batch) return;
@@ -42,7 +44,7 @@ export default function BookPage() {
   }
 
   async function pay() {
-    if (!trek || !batch || paying || bookingId) return;
+    if (!trek || !batch || paying || bookingId || !canBook(batch)) return;
     setError("");
     setPaying(true);
     try {
@@ -62,6 +64,7 @@ export default function BookPage() {
         router.push(`/bookings/${order.booking_id}/confirmed`);
         return;
       }
+      if (!canBook(batch)) return;
 
       await openCheckout({
         key: order.razorpay_key_id,
@@ -105,7 +108,7 @@ export default function BookPage() {
       <div className="layout-grid mt-6"><Skeleton label="Loading participants…" height={240}/><Skeleton label="Checking price…" height={340}/></div>
     </main>;
   }
-  if (!batch || batch.seats_available < 1 || (batch.price < 1 && !batch.approved_free)) {
+  if (!batch || !canBook(batch, now)) {
     return (
       <main className="p-8">
         <p>This batch is no longer available.</p>

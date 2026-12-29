@@ -47,12 +47,26 @@ test("customer and organizer journeys through Next, FastAPI, PostgreSQL and Redi
 
   await test.step("1. Public discovery and login requirement", async () => {
     await page.goto("/");
-    await page.getByRole("searchbox").fill("Dayara");
+    const card = main.locator(".trek-card").filter({hasText:"Coorg Trails"});
+    await expect(main.getByRole("link", {name:"Everest Base Camp"})).toBeVisible();
+    await expect(card.getByText("From ₹8,000")).toBeVisible();
+    await expect(card.getByText("3 seats available")).toBeVisible();
+    const date = await card.locator("time").getAttribute("datetime");
+    expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.getByRole("searchbox").fill("Coorg");
     await page.getByRole("button", {name:/Search/}).click();
+    await expect(main.getByText("1 trek found")).toBeVisible();
+    await expect(main.getByRole("link", {name:"Everest Base Camp"})).toHaveCount(0);
+    await expect(card.locator("time")).toHaveAttribute("datetime", date!);
+    await expect(card.getByText("From ₹8,000")).toBeVisible();
+    await expect(card.getByText("3 seats available")).toBeVisible();
+    await page.getByRole("searchbox").fill("Dayara");
     await main.getByRole("combobox", {name:"Difficulty"}).selectOption("Moderate");
     await main.getByRole("checkbox", {name:"Open seats only"}).check();
     await page.getByRole("button", {name:"Apply filters"}).click();
     await expect(page).toHaveURL(/available=true/);
+    await expect(main.getByText("1 trek found")).toBeVisible();
+    await expect(card).toHaveCount(0);
     await page.getByRole("link", {name:"Dayara Bugyal"}).click();
     await expect(main.getByText(/6 of 6 seats/)).toBeVisible();
     await page.getByRole("link", {name:"Book",exact:true}).click();
@@ -75,7 +89,7 @@ test("customer and organizer journeys through Next, FastAPI, PostgreSQL and Redi
 
   await test.step("8. Recommendations, context, sources, abstention and AI outage", async () => {
     await expect(main.getByText("Dayara Bugyal")).toBeVisible();
-    await page.locator("main").getByRole("link", {name:"View", exact:true}).click();
+    await main.locator("li").filter({hasText:"Dayara Bugyal"}).getByRole("link", {name:"View", exact:true}).click();
     const ask = async (question: string) => {
       await page.getByLabel("Trek question").fill(question);
       await page.getByRole("button", {name:"Ask",exact:true}).click();

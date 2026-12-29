@@ -67,6 +67,8 @@ test("incomplete departures keep the homepage and catalogue usable", async ({pag
   const departures = page.locator("#departures");
   await expect(departures.getByRole("link", {name:"Forest Pass"})).toBeVisible();
   await expect(departures.locator("time")).toHaveAttribute("datetime", "2030-05-01");
+  await expect(departures.getByText("From ₹4,200")).toHaveCount(2);
+  await expect(departures.getByText("6 seats available")).toHaveCount(2);
   await expect(departures.getByText("Date unavailable")).toHaveCount(2);
   await expect(departures.getByText(/Sold out|Free option/)).toHaveCount(0);
 
@@ -85,6 +87,40 @@ test("no results and failed search have different messages", async ({page}) => {
   await expect(page.locator("#content").getByText(/No treks match/)).toBeVisible();
   await page.goto("/treks?q=offline");
   await expect(page.locator("#content").getByRole("alert").filter({hasText:/Unable to load/})).toBeVisible();
+  await page.goto("/treks?q=legacy");
+  await expect(page.getByText(/Unable to load treks/)).toBeVisible();
+  await expect(page.locator(".trek-card")).toHaveCount(0);
+});
+
+test("stale batch responses cannot expose ineligible booking links or checkout", async ({page, context}) => {
+  await context.addCookies([{name:"access_token", value:"fixture", url:"http://127.0.0.1:18766"}]);
+  await page.goto("/treks/mixed");
+  const departures = page.locator("#departures");
+  await expect(departures.getByText(/2020-11-01/)).toHaveCount(0);
+  await expect(departures.getByText("Sold out")).toBeVisible();
+  await expect(departures.getByText("Unavailable", {exact:true})).toBeVisible();
+  await expect(departures.getByRole("link", {name:"Book"})).toHaveAttribute("href", "/treks/mixed/book/open");
+  for (const batch of ["departed", "full", "unpriced"]) {
+    await page.goto(`/treks/mixed/book/${batch}`);
+    await expect(page.getByText("This batch is no longer available.")).toBeVisible();
+    await expect(page.getByRole("button", {name:/Pay|Confirm free/})).toHaveCount(0);
+  }
+});
+
+test("open detail and checkout pages expire at 06:00 India time", async ({page, context}) => {
+  await context.addCookies([{name:"access_token", value:"fixture", url:"http://127.0.0.1:18766"}]);
+  await page.clock.install({time: new Date("2030-05-01T00:28:00Z")});
+  await page.clock.pauseAt(new Date("2030-05-01T00:29:59Z"));
+  await page.goto("/treks/ridge");
+  const book = page.getByRole("link", {name:"Book", exact:true});
+  await expect(book).toBeVisible();
+  const checkout = await context.newPage();
+  await checkout.goto("/treks/ridge/book/may");
+  await expect(checkout.getByRole("button", {name:"Pay ₹4200"})).toBeVisible();
+  await page.clock.fastForward(1000);
+  await expect(page.getByText("No upcoming batches.")).toBeVisible();
+  await expect(book).toHaveCount(0);
+  await expect(checkout.getByText("This batch is no longer available.")).toBeVisible();
 });
 
 test("representative routes fit small and large screens", async ({page,context}) => {

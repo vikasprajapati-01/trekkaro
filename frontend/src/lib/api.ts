@@ -22,5 +22,10 @@ export async function catalogue(params: URLSearchParams) {
   });
   if (!response.ok) throw new ApiError(response.status, "Could not load the catalogue");
   const treks: import("./types").CatalogueTrek[] = await response.json();
-  return { treks, total: Number(response.headers.get("X-Total-Count") ?? treks.length) };
+  // Older servers ignore filters and pagination. Never report an unfiltered page as matches.
+  const count = response.headers.get("X-Total-Count");
+  if (!Array.isArray(treks) || !count || !/^\d+$/.test(count) || Number(count) < treks.length) {
+    throw new ApiError(502, "Invalid catalogue response");
+  }
+  return { treks, total: Number(count) };
 }

@@ -13,6 +13,9 @@ createServer((req, res) => {
   const {pathname, searchParams} = new URL(req.url, "http://127.0.0.1");
   const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
   const send = (value, status = 200) => {
+    if (path === "/treks" && Array.isArray(value) && searchParams.get("q") !== "legacy") {
+      res.setHeader("X-Total-Count", String(value.length));
+    }
     res.writeHead(status, {"Content-Type": "application/json"});
     res.end(JSON.stringify(value));
   };
@@ -31,6 +34,12 @@ createServer((req, res) => {
     return send(searchParams.get("q") === "empty" ? [] : [trek]);
   }
   if (path === "/treks/slow-reviews") return send({...trek, id:"slow-reviews", batches:[batch]});
+  if (path === "/treks/mixed") return send({...trek, id:"mixed", batches:[
+    {...batch, id:"departed", start_date:"2020-11-01"},
+    {...batch, id:"full", seats_available:0},
+    {...batch, id:"unpriced", price:0},
+    {...batch, id:"open"},
+  ]});
   if (path === "/reviews/slow-reviews") return setTimeout(() =>
     send([{id:"late", rating:4, text:"A delayed review", created_at:"2025-02-02"}]), 500);
   if (path === "/treks/ridge") return send({ ...trek, batches: [batch] });

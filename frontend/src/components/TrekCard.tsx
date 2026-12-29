@@ -43,7 +43,9 @@ export default function TrekCards({treks}:{treks:CatalogueTrek[]}) {
           <div className="row">
             <div><p><CalendarDays size={16}/><DepartureDate value={trek.next_departure}/></p>
               {typeof trek.available_seats === "number" && trek.available_seats >= 0 &&
-                <p>{trek.available_seats > 0 ? "Places available" : "Sold out"}</p>}</div>
+                <p>{trek.available_seats > 0
+                  ? `${trek.available_seats} ${trek.available_seats === 1 ? "seat" : "seats"} available`
+                  : "Sold out"}</p>}</div>
             {typeof trek.from_price === "number" && trek.from_price >= 0 &&
               <strong>{trek.from_price > 0 ? `From ₹${trek.from_price.toLocaleString("en-IN")}` : "Free option"}</strong>}
           </div>
