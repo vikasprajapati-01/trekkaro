@@ -23,7 +23,7 @@ Fresh provisioning does not verify an upgrade of a populated legacy database. Be
 
 ## Authentication checks
 
-Run `npm test` in `frontend/` to compile and run mocked HTTP tests using Node. Run `npx tsc --noEmit` for the application. Neither check establishes browser behavior.
+Run `npm test` in `frontend/` to compile and run mocked HTTP tests using Node. Run `npx next typegen` to generate the route types before checking the application with `npx tsc --noEmit`. Neither check establishes browser behavior.
 
 - The browser starts at `/api/auth/google` on Next.js. Configure the exact registered FastAPI callback URL in `GOOGLE_REDIRECT_URI` and the frontend origin in `FRONTEND_URL`. Use HTTPS in deployment. The handoff requires Redis 6.2 or newer. A missing configuration or Redis failure prevents Google sign-in.
 - Only enable `TRUSTED_CLIENT_IP_HEADER` on the Next.js server if the ingress overwrites that header with a single client address and clients cannot bypass ingress. Set the same strong `PROXY_SHARED_SECRET` on both servers over TLS. Neither setting is public. Without both, the backend limits by peer address and users behind a proxy may share a window. Never trust all forwarded sources. For direct NGINX traffic, restrict Uvicorn's `FORWARDED_ALLOW_IPS` to the verified proxy address.
@@ -42,6 +42,7 @@ $env:NEXT_TELEMETRY_DISABLED = '1'
 npm.cmd ci
 npm.cmd exec -- playwright install chromium
 npm.cmd run lint
+npx.cmd next typegen
 node node_modules/typescript/bin/tsc --noEmit --incremental false
 npm.cmd test
 npm.cmd run build
