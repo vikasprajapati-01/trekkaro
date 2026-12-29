@@ -21,6 +21,9 @@ createServer((req, res) => {
     if (searchParams.get("q") === "offline") return send({}, 503);
     return send(searchParams.get("q") === "empty" ? [] : [trek]);
   }
+  if (path === "/treks/slow-reviews") return send({...trek, id:"slow-reviews", batches:[batch]});
+  if (path === "/reviews/slow-reviews") return setTimeout(() =>
+    send([{id:"late", rating:4, text:"A delayed review", created_at:"2025-02-02"}]), 500);
   if (path === "/treks/ridge") return send({ ...trek, batches: [batch] });
   if (path === "/reviews/ridge") return send([{id:"review", rating:4, created_at:"2025-02-02"}]);
   if (path === "/planned-treks/public") return send([]);
@@ -37,9 +40,9 @@ createServer((req, res) => {
   }
   if (path === "/treks/recommended" || path === "/admin/treks") return send([trek]);
   if (path === "/admin/treks/ridge/batches") return send([batch]);
-  if (path === "/wishlist" || path === "/admin/planned-treks") return send([]);
-  if (path === "/wishlist/status/ridge") return send({wishlisted:false});
-  if (path === "/reviews/ridge/can-review") return send({can_review:false});
+  if (path === "/planned-treks/my" || path === "/wishlist" || path === "/admin/planned-treks") return send([]);
+  if (path === "/wishlist/status/ridge" || path === "/wishlist/status/slow-reviews") return send({wishlisted:false});
+  if (path === "/reviews/ridge/can-review" || path === "/reviews/slow-reviews/can-review") return send({can_review:false});
   if (path === "/bookings" && req.method === "POST") return send({
     booking_id:"confirmed", razorpay_key_id:"fixture", razorpay_order_id:"fixture-order", amount_paise:420000, currency:"INR",
   });

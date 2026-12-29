@@ -55,9 +55,10 @@ function ChatWidget({trekId}: {trekId: string}) {
         <input className="block border rounded px-3 w-full" placeholder="Exact trek name" maxLength={150}
           value={compare} onChange={e => setCompare(e.target.value)} disabled={loading} />
       </label>
+      <label htmlFor="question">Trek question</label>
       <form onSubmit={handleAsk} className="flex gap-2">
         <input
-          type="text" maxLength={400}
+          id="question" type="text" maxLength={400}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="e.g. How many days is this trek?" aria-label="Trek question"
@@ -69,7 +70,7 @@ function ChatWidget({trekId}: {trekId: string}) {
           disabled={loading || !question.trim()}
           className="bg-gray-900 text-white rounded px-4 py-2 text-sm disabled:opacity-50"
         >
-          {loading ? "..." : "Ask"}
+          {loading ? "Asking…" : "Ask"}
         </button>
       </form>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
@@ -153,11 +154,11 @@ export default function TrekDetailClient({ trekId }: { trekId: string }) {
       {failure && <p role="alert">{failure}</p>}
       {wishlisted !== null && (
         <button
-          onClick={toggleWishlist} disabled={saving}
+          aria-pressed={wishlisted} onClick={toggleWishlist} disabled={saving}
           className="self-start flex items-center gap-2 border rounded-lg px-4 py-2 text-sm hover:bg-gray-50"
         >
           <span className="text-lg">{wishlisted ? "♥" : "♡"}</span>
-          {wishlisted ? "Remove from wishlist" : "Add to wishlist"}
+          {saving ? "Saving…" : wishlisted ? "Remove from wishlist" : "Add to wishlist"}
         </button>
       )}
 
@@ -192,7 +193,7 @@ export default function TrekDetailClient({ trekId }: { trekId: string }) {
       )}
 
       {reviewSubmitted && (
-        <p className="text-sm text-green-700 border border-green-200 rounded-lg px-4 py-2">
+        <p role="status" className="text-sm text-green-700 border border-green-200 rounded-lg px-4 py-2">
           Review submitted.
         </p>
       )}
@@ -200,7 +201,7 @@ export default function TrekDetailClient({ trekId }: { trekId: string }) {
       <section className="mt-10 border-t pt-8">
         <h2 className="text-xl font-semibold mb-1">Ask about this trek</h2>
         <p className="text-sm text-gray-500 mb-4">
-          Ask about recorded trek details, such as difficulty or duration.
+          Ask the AI assistant about recorded trek details, such as difficulty or duration.
         </p>
         <ChatWidget trekId={trekId} />
       </section>

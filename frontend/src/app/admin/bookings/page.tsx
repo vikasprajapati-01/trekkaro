@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Skeleton } from "@/components/Loading";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 import { proxyFetch } from "@/lib/client-api";
@@ -20,6 +21,7 @@ export default function AdminBookingsPage() {
   const [busy, setBusy] = useState("");
 
   async function check(row: AdminBooking, retry = false) {
+    if (busy) return;
     if (retry && !confirm("Retry this verified failed refund?")) return;
     setBusy(row.id);
     setError("");
@@ -52,11 +54,11 @@ export default function AdminBookingsPage() {
   if (!user || user.role !== "admin") return <main className="p-8">Admins only.</main>;
 
   return (
-    <main className="p-8 max-w-6xl mx-auto">
+    <main className="p-8 max-w-full mx-auto">
       <Link href="/admin" className="text-sm underline">← Back to admin</Link>
       <div className="flex flex-wrap gap-3 items-center justify-between mt-3 mb-4">
         <h1 className="text-2xl font-bold">All bookings</h1>
-        <select aria-label="Booking status" value={status} onChange={(e) => { changePage(0); setStatus(e.target.value); }} className="border rounded px-3 py-2">
+        <select disabled={!!busy} aria-label="Booking status" value={status} onChange={(e) => { changePage(0); setStatus(e.target.value); }} className="border rounded px-3 py-2">
           <option value="">All bookings</option>
           <option value="booked">Booked</option>
           <option value="cancelled">Cancelled</option>
@@ -64,9 +66,9 @@ export default function AdminBookingsPage() {
           <option value="expired">Expired checkouts</option>
         </select>
       </div>
-      {error && <p role="alert" className="text-red-600 text-sm mb-2">{error}</p>}
+      {error && <p role="alert" className="text-red-600 text-sm mb-2">{error} <a href="">Reload</a></p>}
 
-      <div className="overflow-x-auto">
+      <div className="records">
         <table className="w-full text-sm border">
           <thead className="text-left bg-gray-100 text-gray-900">
             <tr>
@@ -82,21 +84,21 @@ export default function AdminBookingsPage() {
             </tr>
           </thead>
           <tbody>
-            {!rows && !error && <tr><td colSpan={9}>Loading…</td></tr>}
+            {!rows && !error && <tr><td colSpan={9}><Skeleton label="Loading bookings…"/></td></tr>}
             {rows?.length === 0 && (
               <tr><td colSpan={9} className="p-3 text-gray-600">No bookings.</td></tr>
             )}
             {rows?.slice(0, pageSize).map((r) => (
               <tr key={r.id} className="border-t">
-                <td className="p-2">{r.id.slice(0, 8).toUpperCase()}</td>
-                <td className="p-2">{r.user_name}<br /><span className="text-gray-500">{r.user_email}</span></td>
-                <td className="p-2">{r.trek_name}</td>
-                <td className="p-2">{r.start_date} → {r.end_date}</td>
-                <td className="p-2">{r.participant_count}</td>
-                <td className="p-2 capitalize">{r.status}<br /><span className="text-gray-500">{r.payment_status}</span></td>
-                <td className="p-2">₹{r.amount_paid}</td>
-                <td className="p-2">₹{r.refund_amount}</td>
-                <td className="p-2">
+                <td data-label="Ref" className="p-2">{r.id.slice(0, 8).toUpperCase()}</td>
+                <td data-label="User" className="p-2">{r.user_name}<br /><span className="text-gray-500">{r.user_email}</span></td>
+                <td data-label="Trek" className="p-2">{r.trek_name}</td>
+                <td data-label="Dates" className="p-2">{r.start_date} → {r.end_date}</td>
+                <td data-label="People" className="p-2">{r.participant_count}</td>
+                <td data-label="Status" className="p-2 capitalize">{r.status}<br /><span className="payment-code" data-attention={/refund_|unknown|reconciliation|failed/.test(r.payment_status)}>{r.payment_status}</span></td>
+                <td data-label="Paid" className="p-2">₹{r.amount_paid}</td>
+                <td data-label="Refund amount" className="p-2">₹{r.refund_amount}</td>
+                <td data-label="Recovery" className="p-2">
                   {(r.status === "pending" || r.status === "expired" || r.payment_status.startsWith("refund_")) &&
                     <button disabled={!!busy} onClick={() => check(r)} className="underline">
                       {busy === r.id ? "Checking…" : "Check provider"}
@@ -112,8 +114,8 @@ export default function AdminBookingsPage() {
         </table>
       </div>
       <nav aria-label="Booking pages" className="flex gap-5">
-        {page > 0 && <button onClick={() => changePage(page - 1)}>Previous</button>}
-        {rows && rows.length > pageSize && <button onClick={() => changePage(page + 1)}>Next</button>}
+        {page > 0 && <button disabled={!!busy} onClick={() => changePage(page - 1)}>Previous</button>}
+        {rows && rows.length > pageSize && <button disabled={!!busy} onClick={() => changePage(page + 1)}>Next</button>}
       </nav>
     </main>
   );

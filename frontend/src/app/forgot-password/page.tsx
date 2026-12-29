@@ -1,4 +1,5 @@
 "use client";
+import { AccountForm } from "@/components/AccountForm";
 import { useState } from "react";
 
 export default function ForgotPasswordPage() {
@@ -23,18 +24,17 @@ export default function ForgotPasswordPage() {
   }
 
   if (sent) {
-    return <main className="p-8 max-w-sm mx-auto" role="status">If you use a password to sign in, check your inbox for a reset link.</main>;
+    return <AccountForm title="Check your inbox"><p className="mt-4" role="status">If you use a password to sign in, check your inbox for a reset link.</p></AccountForm>;
   }
 
   return (
-    <main className="p-8 max-w-sm mx-auto">
-      <h1 className="text-2xl font-bold mb-6">Forgot password</h1>
+    <AccountForm title="Forgot password" intro="Enter your email to request a password reset link.">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         {error && <p role="alert">{error}</p>}
         <label htmlFor="email">Email</label>
         <input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="border rounded px-3 py-2" required />
         <button disabled={busy} type="submit" className="bg-gray-900 text-white rounded py-2">{busy ? "Sending…" : "Send reset link"}</button>
       </form>
-    </main>
+    </AccountForm>
   );
 }

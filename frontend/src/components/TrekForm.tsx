@@ -41,6 +41,7 @@ export default function TrekForm({ initial, submitLabel, onSubmit }: Props) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setError("");
     setSaving(true);
     try {
@@ -62,20 +63,20 @@ export default function TrekForm({ initial, submitLabel, onSubmit }: Props) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <input aria-label="Name" placeholder="Name" value={f.name} onChange={set("name")} className={input} required />
-      <textarea aria-label="Description" placeholder="Description" value={f.description} onChange={set("description")} className={input} required />
-      <select aria-label="Difficulty" value={f.difficulty} onChange={set("difficulty")} className={input}>
+      <label>Name<input aria-label="Name" placeholder="Name" value={f.name} onChange={set("name")} className={input} required /></label>
+      <label>Description<textarea aria-label="Description" placeholder="Description" value={f.description} onChange={set("description")} className={input} required /></label>
+      <label>Difficulty<select aria-label="Difficulty" value={f.difficulty} onChange={set("difficulty")} className={input}>
         <option>Easy</option>
         <option>Moderate</option>
         <option>Hard</option>
         <option>Extreme</option>
-      </select>
-      <input type="number" min={0} aria-label="Altitude (m)" placeholder="Altitude (m)" value={f.altitude} onChange={set("altitude")} className={input} required={!initial} />
-      <input type="number" min={1} aria-label="Duration (days)" placeholder="Duration (days)" value={f.duration_days} onChange={set("duration_days")} className={input} required />
-      <input aria-label="Season (e.g. Autumn)" placeholder="Season (e.g. Autumn)" value={f.season} onChange={set("season")} className={input} required={!initial} />
-      <input aria-label="Region" placeholder="Region" value={f.region} onChange={set("region")} className={input} required />
-      <input aria-label="Tags (comma separated)" placeholder="Tags (comma separated)" value={f.tags} onChange={set("tags")} className={input} />
-      {error && <p className="text-red-600 text-sm">{error}</p>}
+      </select></label>
+      <label>Altitude (m)<input type="number" min={0} aria-label="Altitude (m)" placeholder="Altitude (m)" value={f.altitude} onChange={set("altitude")} className={input} required={!initial} /></label>
+      <label>Duration (days)<input type="number" min={1} aria-label="Duration (days)" placeholder="Duration (days)" value={f.duration_days} onChange={set("duration_days")} className={input} required /></label>
+      <label>Season (e.g. Autumn)<input aria-label="Season (e.g. Autumn)" placeholder="Season (e.g. Autumn)" value={f.season} onChange={set("season")} className={input} required={!initial} /></label>
+      <label>Region<input aria-label="Region" placeholder="Region" value={f.region} onChange={set("region")} className={input} required /></label>
+      <label>Tags (comma separated)<input aria-label="Tags (comma separated)" placeholder="Tags (comma separated)" value={f.tags} onChange={set("tags")} className={input} /></label>
+      {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
       <button type="submit" disabled={saving} className="bg-gray-900 text-white rounded py-2 disabled:opacity-50">
         {saving ? "Saving..." : submitLabel}
       </button>

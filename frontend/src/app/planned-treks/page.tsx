@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { PublicPlannedTrek } from "@/lib/types";
@@ -7,29 +8,35 @@ export default async function PublicPlannedTreksPage() {
   try {
     treks = await apiFetch<PublicPlannedTrek[]>("/api/v1/planned-treks/public");
   } catch {
-    return <main className="p-8" role="alert">Community plans could not be loaded. Please try again later.</main>;
+    return <main className="p-8" role="alert">Community plans could not be loaded. <a href="">Try again</a></main>;
   }
 
   return (
-    <main className="p-8 max-w-3xl mx-auto">
-      <div className="flex flex-wrap gap-4 items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold">Community Trek Plans</h1>
-        <Link href="/planned-treks/my" className="text-sm underline">My plans</Link>
-      </div>
+    <main className="community">
+      <header className="detail-hero">
+        <Image src="/daylight.webp" fill alt="" sizes="100vw" priority/>
+        <p className="eyebrow">Community</p>
+        <h1>Community trek plans</h1>
+        <p className="my-4">Explore public routes or build an itinerary for your group.</p>
+        <div className="actions"><Link href="/planned-treks/new" className="action">Plan a trek →</Link>
+          <Link href="/planned-treks/my" className="underline">My plans</Link>
+        </div>
+      </header>
+      <h2 className="mb-5">Public plans</h2>
 
       {treks.length === 0 ? (
         <p className="text-sm text-gray-600">No public plans yet.</p>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="trek-grid">
           {treks.map((t) => (
-            <li key={t.id} className="border rounded-lg p-4">
+            <li key={t.id} className="panel">
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="font-semibold">{t.name}</p>
+                  <h3>{t.name}</h3><p className="line-clamp-3 my-2 text-sm">{t.description}</p>
                   <p className="text-sm text-gray-600 mt-0.5">
                     {t.region} · {t.difficulty}
                   </p>
-                  <p className="text-xs text-gray-500 mt-1">♥ {t.likes_count} likes</p>
+                  <p className="text-sm text-gray-500 mt-1">♥ {t.likes_count} likes</p>
                 </div>
                 <Link href={`/planned-treks/${t.id}`} className="text-sm underline shrink-0 ml-4">View</Link>
               </div>

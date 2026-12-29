@@ -1,4 +1,6 @@
 "use client";
+import { AccountForm, Password } from "@/components/AccountForm";
+import { PageSkeleton } from "@/components/Loading";
 import { Suspense, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -30,7 +32,7 @@ function ResetPasswordInner() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token, new_password: newPassword }),
     }).catch(() => null);
-    setBusy(false);
+    if (!res?.ok) setBusy(false);
     if (!res) return setError("Could not connect. Please try again.");
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -40,23 +42,23 @@ function ResetPasswordInner() {
     router.replace("/login");
   }
 
-  if (fragment === null) return <main className="p-8">Checking link…</main>;
-  if (!token) return <main className="p-8 max-w-sm"><p role="alert">The reset link is incomplete.</p>
-    <a href="/forgot-password" className="underline">Request another link</a></main>;
+  if (fragment === null) return <PageSkeleton label="Checking link…"/>;
+  if (!token) return <AccountForm title="Reset password"><p role="alert">The reset link is incomplete.</p>
+    <a href="/forgot-password" className="underline">Request another link</a></AccountForm>;
   return (
-    <main className="p-8 max-w-sm mx-auto">
-      <h1 className="text-2xl font-bold mb-6">Reset password</h1>
+    <AccountForm title="Reset password" intro="Choose a new password for your account.">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <p>Use at least 8 characters and at most 72 UTF-8 bytes.</p><label>New password<input type="password" minLength={8} placeholder="New password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required className="w-full border rounded px-3 py-2" /></label>
-        <label>Confirm password<input className="w-full border rounded px-3 py-2" type="password" autoComplete="new-password" required value={confirmation} onChange={e => setConfirmation(e.target.value)} /></label>
+        <p>Use at least 8 characters and at most 72 UTF-8 bytes.</p>
+        <Password id="password" label="New password" value={newPassword} onChange={setNewPassword}/>
+        <Password id="confirm" label="Confirm password" value={confirmation} onChange={setConfirmation}/>
         {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
-        <button disabled={busy} type="submit" className="bg-gray-900 text-white rounded py-2">Reset password</button>
+        <button disabled={busy} type="submit" className="bg-gray-900 text-white rounded py-2">{busy ? "Resetting…" : "Reset password"}</button>
       </form>
       <a href="/forgot-password" className="underline">Request a new link</a>
-    </main>
+    </AccountForm>
   );
 }
 
 export default function ResetPasswordPage() {
-  return <Suspense><ResetPasswordInner /></Suspense>;
+  return <Suspense fallback={<PageSkeleton/>}><ResetPasswordInner /></Suspense>;
 }

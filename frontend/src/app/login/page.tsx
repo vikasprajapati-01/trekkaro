@@ -1,4 +1,6 @@
 "use client";
+import { AccountForm, Password } from "@/components/AccountForm";
+import { PageSkeleton } from "@/components/Loading";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -20,6 +22,7 @@ function LoginForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError("");
     setBusy(true);
     const res = await fetch("/api/auth/login", {
@@ -27,7 +30,7 @@ function LoginForm() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     }).catch(() => null);
-    setBusy(false);
+    if (!res?.ok) setBusy(false);
     if (!res) return setError("Could not connect. Please try again.");
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -40,13 +43,12 @@ function LoginForm() {
   }
 
   return (
-    <main className="p-8 max-w-sm mx-auto">
-      <h1 className="text-2xl font-bold mb-6">Login</h1>
+    <AccountForm title="Login" intro="Access your bookings, saved trails and plans.">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <label>Email<input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full border rounded px-3 py-2" /></label>
-        <label>Password<input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full border rounded px-3 py-2" /></label>
+        <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full border rounded px-3 py-2" /></label>
+        <Password id="password" label="Password" value={password} onChange={setPassword} login/>
         {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
-        <button disabled={busy} type="submit" className="bg-gray-900 text-white rounded py-2">Login</button>
+        <button disabled={busy} type="submit" className="bg-gray-900 text-white rounded py-2">{busy ? "Signing in…" : "Login"}</button>
       </form>
       <a href="/api/auth/google" className="block text-center mt-4 border rounded py-2">
         Continue with Google
@@ -58,10 +60,10 @@ function LoginForm() {
         <Link className="underline" href="/register">Create an account</Link>{" · "}
         <Link className="underline" href="/verify-otp" onClick={() => setVerificationEmail(email)}>Verify email</Link>
       </p>
-    </main>
+    </AccountForm>
   );
 }
 
 export default function LoginPage() {
-  return <Suspense><LoginForm /></Suspense>;
+  return <Suspense fallback={<PageSkeleton/>}><LoginForm /></Suspense>;
 }

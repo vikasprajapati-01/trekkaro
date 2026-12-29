@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 
 export function Brand() {
   return <Link href="/" className="brand">
-    <Image src="/mountain.svg" alt="" width={38} height={32} />Trekkaro
+    <svg aria-hidden="true" width="44" height="34" viewBox="0 0 48 36" fill="currentColor">
+      <path d="M0 32 17 4l6 10-3 5-3-5L6 32zm12 0L30 2l18 30h-7L30 13 19 32zm13 0 6-10 6 10z"/>
+    </svg>Trekkaro
   </Link>;
 }
 
@@ -25,19 +26,20 @@ export default function Navigation() {
     ["/treks", "Explore treks"], ["/planned-treks", "Community"], ["/planned-treks/new", "Plan a trek"],
     ...(user?.role === "admin" ? [["/admin", "Admin"]] : []),
   ];
-  return <header className="topbar" onKeyDown={e => {
+  return <header className={pathname === "/" ? "topbar over-scene" : "topbar"}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={e => {
     if (open && e.key === "Escape") {
       setOpen(false);
       menu.current?.focus();
     }
   }}>
     <div className="wrap nav-row">
-      <Brand />
+      <div onClickCapture={() => setOpen(false)}><Brand /></div>
       <nav ref={linksNav} id="main-links" className={open ? "open" : ""} aria-label="Main">
         {links.map(([href, title]) => <Link key={href} href={href} onClick={() => setOpen(false)}
           aria-current={pathname === href ? "page" : undefined}>{title}</Link>)}
       </nav>
-      <Link className="account" href={user || error ? "/dashboard" : "/login"} onClick={() => setOpen(false)}>
+      <Link className="account" prefetch={false} href={user || error ? "/dashboard" : "/login"} onClick={() => setOpen(false)}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
           <circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
         </svg>

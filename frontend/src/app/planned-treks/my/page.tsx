@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { PageSkeleton } from "@/components/Loading";
 import Link from "next/link";
 import { proxyFetch } from "@/lib/client-api";
 import { PlannedTrek } from "@/lib/types";
@@ -15,7 +16,8 @@ export default function MyPlannedTreksPage() {
   const [treks, setTreks] = useState<PlannedTrek[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState("");
+  const [failure,setFailure] = useState("");
 
   useEffect(() => {
     proxyFetch<PlannedTrek[]>("planned-treks/my")
@@ -25,40 +27,46 @@ export default function MyPlannedTreksPage() {
   }, []);
 
   async function handleDelete(id: string) {
-    if (!confirm("Delete this plan?")) return;
+    if (submitting || !confirm("Delete this plan?")) return;
+    setSubmitting(id);
+    setFailure("");
     try {
       await proxyFetch(`planned-treks/${id}`, { method: "DELETE" });
       setTreks((prev) => prev.filter((t) => t.id !== id));
     } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : "Delete failed");
+      setFailure(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setSubmitting("");
     }
   }
 
   async function handleSubmit(id: string) {
     if (submitting) return;
-    setSubmitting(true);
+    setSubmitting(id);
+    setFailure("");
     try {
       const updated = await proxyFetch<PlannedTrek>(`planned-treks/${id}/submit`, { method: "POST" });
       setTreks((prev) => prev.map((t) => (t.id === id ? updated : t)));
     } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : "Submit failed");
+      setFailure(e instanceof Error ? e.message : "Submit failed");
     } finally {
-      setSubmitting(false);
+      setSubmitting("");
     }
   }
 
-  if (loading) return <main className="p-8">Loading...</main>;
+  if (loading) return <PageSkeleton label="Loading your plans…"/>;
 
   return (
     <main className="p-8 max-w-3xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
+      <div className="section-heading">
         <h1 className="text-2xl font-bold">My Trek Plans</h1>
         <Link href="/planned-treks/new" className="bg-gray-900 text-white text-sm rounded px-4 py-2">
           + New plan
         </Link>
       </div>
 
-      {error ? <p role="alert">{error}</p> : treks.length === 0 ? (
+      {failure && <p role="alert">{failure}</p>}
+      {error ? <p role="alert">{error} <a href="">Retry</a></p> : treks.length === 0 ? (
         <p className="text-sm text-gray-600">No plans yet.</p>
       ) : (
         <ul className="flex flex-col gap-4">
@@ -69,7 +77,7 @@ export default function MyPlannedTreksPage() {
           </li>}
           {treks.map((t) => (
             <li key={t.id} className="border rounded-lg p-4">
-              <div className="flex items-start justify-between gap-4">
+              <div className="row">
                 <div>
                   <p className="font-semibold">{t.name}</p>
                   <p className="text-sm text-gray-600 mt-0.5">
@@ -84,8 +92,8 @@ export default function MyPlannedTreksPage() {
                   {t.status === "draft" && (
                     <>
                       <Link href={`/planned-treks/${t.id}/edit`} className="text-sm underline">Edit</Link>
-                      <button disabled={submitting} onClick={() => handleSubmit(t.id)} className="text-sm underline text-blue-700">Submit</button>
-                      <button disabled={submitting} onClick={() => handleDelete(t.id)} className="text-sm underline text-red-600">Delete</button>
+                      <button disabled={!!submitting} onClick={() => handleSubmit(t.id)} className="text-sm underline text-blue-700">{submitting === t.id ? "Updating…" : "Submit"}</button>
+                      <button disabled={!!submitting} onClick={() => handleDelete(t.id)} className="text-sm underline text-red-600">Delete</button>
                     </>
                   )}
                 </div>

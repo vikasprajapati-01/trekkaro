@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { PageSkeleton, LoadError } from "@/components/Loading";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { proxyFetch } from "@/lib/client-api";
@@ -52,7 +54,7 @@ export default function BookingPage() {
   }
 
   if (!booking) {
-    return <main className="p-8">{error ? <p className="text-red-600">{error}</p> : "Loading..."}</main>;
+    return error ? <LoadError message={error}/> : <PageSkeleton label="Checking booking status…"/>;
   }
 
   const refund = booking.cancel_refund_amount ?? 0;
@@ -60,13 +62,13 @@ export default function BookingPage() {
   const processed = ["refunded", "partially_refunded"].includes(booking.payment_status);
 
   return (
-    <main className="p-8 max-w-lg mx-auto">
+    <main className="booking max-w-2xl">
       <Link href="/dashboard" className="text-sm underline">← My bookings</Link>
       <h1 className="text-2xl font-bold mt-3">{booking.trek_name}</h1>
       <p className="text-gray-600">{booking.start_date} → {booking.end_date}</p>
       <p className="text-sm text-gray-500 mt-1">Reference: {booking.id.slice(0, 8).toUpperCase()}</p>
 
-      <div className="mt-6 border rounded-lg p-4 flex flex-col gap-2 text-sm">
+      <div className="panel mt-6 flex flex-col gap-2 text-sm">
         <p>
           Status: <span className="font-medium capitalize">{booking.status}</span>
         </p>
@@ -78,7 +80,7 @@ export default function BookingPage() {
           ))}
         </ul>
         <p className="font-medium">{free ? "Free community booking" : `Amount paid ₹${booking.amount_paid}`}</p>
-        {!free && <p role="status">Payment status · {booking.payment_status.replaceAll("_", " ")}</p>}
+        {!free && <p className="payment-line" role="status">Payment status · {booking.payment_status.replaceAll("_", " ")}</p>}
         {booking.status === "cancelled" && !free && (
           <p>{processed ? "Refund processed" : "Refund amount under review"} · {money(booking.refund_amount)}</p>
         )}
@@ -95,11 +97,11 @@ export default function BookingPage() {
         )}
       </div>
 
-      {error && <p className="text-red-600 text-sm mt-3">{error}</p>}
+      {error && !confirming && <p role="alert" className="mt-3">{error}</p>}
 
-      {booking.status === "booked" && booking.can_cancel && !confirming && (
+      {booking.status === "booked" && booking.can_cancel && (
         <button
-          onClick={() => setConfirming(true)}
+          aria-haspopup="dialog" onClick={() => setConfirming(true)}
           className="mt-6 border border-red-600 text-red-600 rounded px-4 py-2"
         >
           Cancel booking
@@ -113,11 +115,11 @@ export default function BookingPage() {
       )}
 
       {confirming && (
-        <div className="mt-6 border border-red-300 rounded-lg p-4 flex flex-col gap-3">
-          <p className="font-medium">Cancel this booking?</p>
+        <ConfirmDialog title="Cancel this booking?" busy={cancelling} onClose={()=>setConfirming(false)}>
+          {error && <p role="alert">{error} <a href="">Reload booking</a></p>}
           {free ? <p>Your seats will be released. No payment was taken.</p> : <>
           <p className="text-sm">
-            You will be refunded <strong>{money(refund)}</strong> ({booking.cancel_refund_percent}%) to your
+            Your quoted refund is <strong>{money(refund)}</strong> ({booking.cancel_refund_percent}%) to your
             original payment method. {money(booking.amount_paid - refund)} is non-refundable.
           </p>
           <p className="text-xs text-gray-600">
@@ -125,7 +127,7 @@ export default function BookingPage() {
             Cancellation closes at 06:00 IST on the start date.
           </p>
           </>}
-          <div className="flex gap-3">
+          <div className="actions">
             <button
               onClick={cancel}
               disabled={cancelling}
@@ -133,11 +135,11 @@ export default function BookingPage() {
             >
               {cancelling ? "Cancelling..." : "Yes, cancel booking"}
             </button>
-            <button onClick={() => setConfirming(false)} className="border rounded px-4 py-2">
+            <button data-initial-focus disabled={cancelling} onClick={() => setConfirming(false)} className="border rounded px-4 py-2">
               Keep booking
             </button>
           </div>
-        </div>
+        </ConfirmDialog>
       )}
     </main>
   );
